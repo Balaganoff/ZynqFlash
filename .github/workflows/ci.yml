@@ -2,7 +2,7 @@ name: ZynqFlash CI
 
 on:
   push:
-    branches: [main, 'release/**']
+    branches: [main, 'release/**', 'feature/**']
   pull_request:
   workflow_dispatch:
 

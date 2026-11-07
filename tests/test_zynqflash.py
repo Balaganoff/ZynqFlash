@@ -40,6 +40,13 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(g["eraseblock_bytes"] * g["eraseblocks"], g["size_bytes"])
         self.assertEqual(p.nand["partitions"]["ubi"]["offset_bytes"], 32 * 1024 * 1024)
 
+    def test_unqualified_v13_profile_is_rejected_for_operations(self):
+        candidate = ROOT / "profiles/antminer-s9-xc7010-v1.3.json"
+        data = json.loads(candidate.read_text())
+        self.assertEqual(data["qualification"]["state"], "discovery-only")
+        with self.assertRaisesRegex(ProfileError, "discovery-only.*documentation-only"):
+            BoardProfile.load(candidate)
+
     def test_rejects_partition_overlap_or_misalignment(self):
         data = json.loads(PROFILE_PATH.read_text())
         data["storage"]["nand"]["partitions"]["ubi"]["offset_bytes"] += 1

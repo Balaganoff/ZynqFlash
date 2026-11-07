@@ -31,3 +31,9 @@ The runtime role manager supports `sdr` (original WebSDR in explicit synthetic t
 ## Verification scope
 
 CI runs only offline ZynqFlash unit tests on Python 3.10 and 3.12. A passing CI run cannot certify a target board, NAND ECC/BBT, FPGA ABI or recovery path. No board flash test is part of CI.
+
+## Stage 13 V1.3 discovery branch
+
+A separate `feature/xc7010-v1.3-hardware` branch was created for the second board. The V1.3 profile is intentionally `discovery-only`, contains only user-reported model/SoC/512 MiB/SD-boot facts, and is rejected by operational profile loading. The supplied `.55` host key differs from the trusted known_hosts value and UART asks for a password not found in project configs. No V1.3 access, backup, or storage change has been claimed. See `reports/STAGE13_HARDWARE_AUDIT.md`.
+
+Stage 13 access update: one user-supplied root credential attempt over UART returned to the password prompt. It was not retried or logged. SSH known_hosts was not modified.

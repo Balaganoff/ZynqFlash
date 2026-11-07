@@ -30,6 +30,13 @@ class BoardProfile:
             data = json.loads(profile_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise ProfileError(f"cannot load profile {profile_path}: {exc}") from exc
+        state = data.get("qualification", {}).get("state", "qualified")
+        if state != "qualified":
+            board_id = data.get("board", {}).get("id", profile_path.stem)
+            raise ProfileError(
+                f"board profile {board_id} is {state}; it is documentation-only and "
+                "cannot be used for inspection, packaging, or flash planning"
+            )
         profile = cls(profile_path, data)
         profile.validate()
         return profile

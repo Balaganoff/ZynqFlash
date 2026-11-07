@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "board": {
+    "id": "antminer-s9-xc7010-v1.3",
+    "model": "Antminer S9 Control Board",
+    "revision": "V1.3",
+    "evidence": "user-reported; not yet physically authenticated"
+  },
+  "qualification": {
+    "state": "discovery-only",
+    "reason": "SSH host key changed; the user-provided UART root credential returned to the password prompt; no hardware identity has been verified",
+    "do_not_use_for": ["inspect", "backup", "package", "flash", "recover", "Buildroot configuration"]
+  },
+  "soc": {
+    "family": "Zynq-7000",
+    "part": "XC7Z010",
+    "evidence": "user-reported; pending device-tree/U-Boot confirmation"
+  },
+  "memory": {
+    "ddr_bytes": 536870912,
+    "evidence": "user-reported; pending bdinfo and Linux memory-map confirmation"
+  },
+  "boot": {
+    "current_source": "SD",
+    "boot_mode_jumper": "reported in SD position; pin levels and mapping unverified",
+    "evidence": "user-reported"
+  },
+  "storage": {
+    "nand": {
+      "model": null,
+      "size_bytes": null,
+      "page_data_bytes": null,
+      "oob_bytes": null,
+      "eraseblock_bytes": null,
+      "ecc": null,
+      "bbt": null,
+      "status": "unknown; no V1.3 NAND read performed"
+    },
+    "sd": {
+      "capacity_bytes": null,
+      "partition_table": null,
+      "filesystems": null,
+      "status": "present and booted per user; not imaged"
+    }
+  },
+  "qualification_requirements": [
+    "authenticate current SSH host key using UART or another trusted source",
+    "complete ordinary console authentication without password guessing",
+    "record U-Boot version, bdinfo, BOOT_MODE and read-only environment",
+    "measure NAND geometry, ECC, BBT and reconcile repeated reads",
+    "acquire and hash complete SD image and validate readback",
+    "confirm PCB revision and GPIO/FPGA mapping"
+  ]
+}
