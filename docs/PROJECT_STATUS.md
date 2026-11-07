@@ -1,67 +1,33 @@
-# Project status — initial GitHub import
+# ZynqFlash project status
 
-Date: 2026-11-07
+Updated 2026-11-07 from the local project reports and a strict-host-key, read-only SSH audit of the reference board.
 
-## Repository state
+## Reference board
 
-This private GitHub repository was created after the local ZynqFlash 0.1.0 implementation had already been developed in:
+- Antminer S9 control board, XC7010 / Zynq-7010; board profile `antminer-s9-xc7010-v1.2`.
+- Buildroot Linux 5.15.36 starts from NAND UBIFS; SD was absent during this audit.
+- Ethernet and key-only Dropbear SSH work. Password login is disabled by `dropbear -s`.
+- WebSDR process and LED controller were running. HTTP root and `/admin` returned 200.
+- WebSDR is explicitly started with `WEBSDR_TEST_SOURCE=1`. No physical ADC/RF/TX path is claimed.
+- FPGA manager state was `operating`; that does not identify the live bitstream or validate a radio interface.
 
-`~/projects/websdr-buildroot`
+The detailed project hardware/storage/boot history remains in `HARDWARE.md`, `BOOT_STORAGE.md`, `RECOVERY.md`, and `PROJECT_HISTORY.md`. Stage reports are retained alongside this documentation. The root source workspace itself did not have Git metadata; upstream components have their own pinned Git revisions.
 
-The GitHub connector can write repository files, but the workstation's local filesystem is not mounted in this session. Therefore this initial commit records the provenance and technical status; it does not claim to have copied the local Python package, profile, tests, wheel, or complete project documentation.
+## ZynqFlash 0.1.0
 
-## Recorded local implementation
+- Python CLI and board profile are present; wheel SHA256 is `e1c9451861f456f525e5471150d9ae6075fc61f9e39dda54082cc6423298ac69`.
+- Offline source tests pass. The wheel can be built and its module CLI smoke-tested.
+- `detect`, strict read-only `inspect`, existing-artifact backup packaging, local Buildroot command planning, firmware packaging/verification, reports and recovery outline are implemented.
+- UBI dry-run checks include EC header CRC, PEB size/alignment and VID/data offsets.
+- `flash --apply` is deliberately unavailable. No physical write engine or live raw+OOB NAND acquisition is present.
+- FakeUart is an offline transcript fixture, not hardware UART control.
 
-Source report: `PROJECT_DOCUMENTATION_ZYNQFLASH.md`, dated 2026-11-07.
+The private GitHub repository is `Balaganoff/ZynqFlash`. Raw NAND/SD captures, application configuration, SSH credentials and host private keys do not belong in source control.
 
-Reported files/directories:
-- `zynqflash/`
-- `profiles/antminer-s9-xc7010-v1.2.json`
-- `firmware/`
-- `examples/`
-- `pyproject.toml`
-- offline tests
-- `build/zynqflash/dist/zynqflash-0.1.0-py3-none-any.whl`
+## Role selector on the reference Buildroot system
 
-Reported wheel:
-- size: 22,073 bytes
-- SHA-256: `e1c9451861f456f525e5471150d9ae6075fc61f9e39dda54082cc6423298ac69`
+The runtime role manager supports `sdr` (original WebSDR in explicit synthetic test mode) and `diagnostic` (base services with WebSDR stopped). `analyzer`, `transceiver` and `home` remain visible but blocked until their software/data or hardware prerequisites are installed. Physical transitions diagnostic → SDR were verified without reboot or media/FPGA changes; tests and evidence are in `reports/STAGE12_WEBSDR_PROFILES.md`.
 
-Reported test result: 19/19 passed locally.
+## Verification scope
 
-Reported CLI commands:
-`detect`, `inspect`, `backup`, `build`, `package`, `flash`, `verify`, `recover`, `report`, `menu`.
-
-## Safety / implementation limits
-
-- `flash` validates a package and produces a dry-run plan.
-- The write engine is intentionally disabled; `flash --apply` refuses before device access.
-- Live NAND/ECC/BBT raw+OOB acquisition is not implemented.
-- UART/U-Boot recovery is not implemented. FakeUart is a test fixture.
-- Backup currently packages and validates an existing directory of acquired files; it does not acquire a live NAND backup.
-- SSH inspection uses strict known-host checking and a fixed read-only command set.
-- UBI validation checks EC magic/CRC, PEB alignment, VID/data offsets, target size and erase alignment; this is not proof of physical ECC compatibility.
-
-## Reference hardware caveats
-
-The recorded XC7010 profile explicitly preserves unresolved/board-specific facts:
-- physical board identification V1.2 versus schematic revision V1.0;
-- U-Boot reports 512 MiB while Linux reports approximately 1 GiB;
-- NAND ECC/BBT and recovery constraints;
-- historical NAND layout and U-Boot environment offsets.
-
-Do not promote uncertain observations to universal defaults.
-
-## Next import step
-
-From the workstation, in the existing project directory:
-
-```sh
-cd ~/projects/websdr-buildroot
-git status --short
-git remote -v
-```
-
-Review the working tree and ensure no secrets or private raw NAND dumps are staged. Then add this private repository as a remote and push the actual source tree. Do not overwrite or discard the existing local project history or uncommitted work.
-
-The source package and test suite must be imported before this repository can claim to contain ZynqFlash 0.1.0. After import, rerun the full offline test suite and compare the wheel SHA-256 above.
+CI runs only offline ZynqFlash unit tests on Python 3.10 and 3.12. A passing CI run cannot certify a target board, NAND ECC/BBT, FPGA ABI or recovery path. No board flash test is part of CI.

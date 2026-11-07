@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zynqflash"
+version = "0.1.0"
+description = "Read-only diagnostics, backup packaging, and dry-run planning for Zynq-7000 boards"
+readme = "docs/ZYNQFLASH.md"
+requires-python = ">=3.10"
+license = "LicenseRef-Proprietary"
+authors = [{ name = "WebSDR laboratory" }]
+dependencies = []
+
+[project.scripts]
+zynqflash = "zynqflash.cli:main"
+
+[tool.setuptools]
+packages = ["zynqflash", "zynqflash.engines", "zynqflash.data"]
+
+[tool.setuptools.package-data]
+zynqflash = ["data/*.json"]

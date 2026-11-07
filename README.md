@@ -1,62 +1,36 @@
 # ZynqFlash
 
-Private host-side toolkit for documenting, inspecting, backing up, packaging, and eventually flashing Zynq-7000 based boards.
+Private host-side toolkit and laboratory record for Zynq-7000 boards. The first reference profile is Antminer S9 ControlBoard XC7010 V1.2. Board-specific NAND geometry, ECC, BBT, boot offsets and recovery methods must never be inferred for another revision.
 
-The first reference target is the Antminer S9 control board (XC7010 / Zynq-7010). The project is intended to grow through explicit board profiles; NAND geometry, ECC, BBT, boot offsets, and recovery procedures must never be assumed universal across boards.
+## Current state
 
-## Current status
+The companion WebSDR project runs Buildroot from NAND on the reference board without an SD card. Its software WebSDR mode is explicitly marked `WEBSDR_TEST_SOURCE=1`; it provides no claim of physical ADC/RF reception. Runtime profiles `sdr` and `diagnostic` were switched and checked on hardware. Analyzer, transceiver and home profiles remain blocked pending their actual components/hardware. See [project status](docs/PROJECT_STATUS.md) and the chronological evidence in [reports](reports/).
 
-This repository is being initialized from the existing local ZynqFlash 0.1.0 work. The original source tree and built wheel currently remain in the user's workstation at `~/projects/websdr-buildroot`; they have **not yet been imported into this repository**.
+## ZynqFlash 0.1.0
 
-According to the recorded 2026-11-07 build report, the local implementation includes:
+Python 3.10+ CLI for local detection, strict read-only SSH inventory, packaging already-acquired backups, firmware manifest/SHA-256 verification, UBI dry-run planning, and recovery guidance. See [CLI documentation](docs/ZYNQFLASH.md).
 
-- CLI commands: `detect`, `inspect`, `backup`, `build`, `package`, `flash`, `verify`, `recover`, `report`, `menu`;
-- profile: `antminer-s9-xc7010-v1.2`;
-- firmware package manifest and SHA-256 verification;
-- dry-run validation for target size, erase alignment, and UBI EC header/CRC, PEB alignment, VID/data offsets;
-- strict SSH known-host checking;
-- 19 passing offline tests.
+Physical write execution, live raw+OOB NAND capture, and hardware UART/U-Boot control are **not implemented**. `flash --apply` deliberately refuses. FakeUart is only a test fixture. Offline test success does not validate ECC, BBT or recovery on hardware.
 
-Important limitations of that recorded version:
+Install and run:
 
-- physical write engine is deliberately disabled; `flash --apply` refuses before device access;
-- live NAND raw+OOB acquisition is not implemented;
-- hardware UART/U-Boot recovery is not implemented; FakeUart is a test fixture;
-- board family detection over SSH is heuristic; PCB revision needs independent confirmation;
-- passing offline tests and dry-run do not certify NAND ECC/BBT compatibility or a physical recovery path.
-
-See [project status](docs/PROJECT_STATUS.md) before using any command against hardware.
-
-## Safety principles
-
-1. Read-only inspection and backup are separate from destructive operations.
-2. No physical write is enabled until the board profile and write path have hardware-specific qualification.
-3. Every firmware package must carry a manifest and SHA-256 checksums.
-4. Every write plan must state the exact device, offset, length, erase geometry, ECC mode, bad-block policy, and verification method.
-5. Never infer NAND layout or ECC from another board revision.
-6. Preserve a verified recovery route before changing boot-critical storage.
-
-## Development
-
-The original local project report records a Python 3 package and wheel:
-
-- `zynqflash-0.1.0-py3-none-any.whl`
-- SHA-256: `e1c9451861f456f525e5471150d9ae6075fc61f9e39dda54082cc6423298ac69`
-- 19 offline tests passed.
-
-These are reported local results, not CI results for this GitHub repository. The source tree, tests, profile JSON, and wheel must be imported and rerun here before publishing a GitHub release.
-
-## Repository layout (target)
-
-```
-docs/          design, hardware notes, recovery procedures, status
-profiles/      versioned board profiles
-zynqflash/     Python package and CLI
-tests/         offline tests and hardware fakes
-firmware/      package layout and manifests (no proprietary images committed)
-examples/      safe command examples
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+zynqflash --help
+python -m unittest discover -s tests -p 'test_zynqflash.py' -v
 ```
 
-## Security
+## Repository contents
 
-This repository is private. Do not commit SSH private keys, passwords, host private keys, access tokens, or unredacted device backups. Treat NAND dumps and firmware containing credentials as sensitive artifacts.
+- `zynqflash/`, `profiles/`, `tests/`: package, canonical board profile and offline tests.
+- `docs/`, `reports/`: Russian technical history and evidence; confirmed measurements are distinguished from hypotheses.
+- `firmware/`, `examples/`: package layout and safe examples.
+- `.github/workflows/ci.yml`: offline Python 3.10/3.12 CI.
+
+The reference wheel SHA-256 is recorded in [release notes](docs/RELEASE_0.1.0.md). It is an artifact checksum, not a hardware qualification.
+
+## Safety and privacy
+
+This repository is private. Never commit passwords, SSH/private host keys, access tokens, application secrets, raw NAND/SD captures, or firmware images containing credentials. Preserve a verified recovery path before any future write. Every future write adapter must be board/ECC-specific and include exact geometry, bad-block policy, verified backup provenance, readback verification, and recovery steps.

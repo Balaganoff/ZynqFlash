@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+class ProfileError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class BoardProfile:
+    path: Path
+    data: dict[str, Any]
+
+    @property
+    def board_id(self) -> str:
+        return self.data["board"]["id"]
+
+    @property
+    def nand(self) -> dict[str, Any]:
+        return self.data["storage"]["nand"]
+
+    @classmethod
+    def load(cls, path: str | Path) -> "BoardProfile":
+        profile_path = Path(path).resolve()
+        try:
+            data = json.loads(profile_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ProfileError(f"cannot load profile {profile_path}: {exc}") from exc
+        profile = cls(profile_path, data)
+        profile.validate()
+        return profile
+
+    def validate(self) -> None:
+        for section, key in (("board", "id"), ("soc", "family"), ("storage", "nand")):
+            if section not in self.data:
+                raise ProfileError(f"missing profile section: {section}")
+            if key not in self.data[section]:
+                raise ProfileError(f"missing profile key: {section}.{key}")
+        g = self.nand["geometry"]
+        required = ("size_bytes", "page_data_bytes", "oob_bytes", "eraseblock_bytes", "eraseblocks")
+        missing = [k for k in required if k not in g]
+        if missing:
+            raise ProfileError(f"missing NAND geometry keys: {', '.join(missing)}")
+        if g["page_data_bytes"] * g["pages_per_block"] != g["eraseblock_bytes"]:
+            raise ProfileError("NAND page geometry does not match eraseblock size")
+        if g["eraseblock_bytes"] * g["eraseblocks"] != g["size_bytes"]:
+            raise ProfileError("NAND eraseblock count does not match total size")
+        for name, part in self.nand["partitions"].items():
+            start, size = part["offset_bytes"], part["size_bytes"]
+            if start < 0 or size <= 0 or start + size > g["size_bytes"]:
+                raise ProfileError(f"NAND partition {name} is outside the chip")
+            if start % g["eraseblock_bytes"] or size % g["eraseblock_bytes"]:
+                raise ProfileError(f"NAND partition {name} is not eraseblock-aligned")
+        parts = sorted(self.nand["partitions"].items(), key=lambda kv: kv[1]["offset_bytes"])
+        for (left_name, left), (right_name, right) in zip(parts, parts[1:]):
+            if left["offset_bytes"] + left["size_bytes"] > right["offset_bytes"]:
+                raise ProfileError(f"NAND partitions overlap: {left_name}, {right_name}")
+
+    def as_dict(self) -> dict[str, Any]:
+        return self.data
