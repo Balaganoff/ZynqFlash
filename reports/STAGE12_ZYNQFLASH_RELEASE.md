@@ -11,7 +11,7 @@
 
 - Local ZynqFlash tests: 11/11 pass.
 - Local project suite: 24/24 pass; service mock test and shell syntax check pass.
-- GitHub Actions was added for Python 3.10 and 3.12. Initial run `42376588361` failed because the packaged profile copy `zynqflash/data/antminer-s9-xc7010-v1.2.json` was missing. Adding the canonical `profiles/` copy alone did not fix run `42376670657`; its failure log identified the same missing packaged copy. I am adding the package data now; CI must pass on a later run before marking it green.
+- GitHub Actions was added for Python 3.10 and 3.12. Initial run `42376588361` failed because the packaged profile copy `zynqflash/data/antminer-s9-xc7010-v1.2.json` was missing. Adding the canonical `profiles/` copy alone did not fix run `42376670657`; its failure log identified the same missing packaged copy. The package data was added in commit `a671e5eb0b99d66d6fa73aaac363d1898a06ebd4`; workflow run `42376744230` then passed both Python 3.10 and 3.12 jobs, including package installation, all 11 tests, and the CLI entry-point check.
 
 ## Release boundary
 

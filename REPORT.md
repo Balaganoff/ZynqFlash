@@ -39,3 +39,7 @@
 ## Stage 12 — WebSDR runtime profiles
 
 The current physical NAND Buildroot now has a root-only profile selector. `sdr` runs the original WebSDR with `WEBSDR_TEST_SOURCE=1` (software-generated test path, no ADC/RF); `diagnostic` leaves network/SSH/LED services running and stops WebSDR. `analyzer`, `transceiver`, and `home` are visible but correctly refuse activation until required software or hardware exists. Physical switching and HTTP recovery were verified. See [Stage 12 profile report](reports/STAGE12_WEBSDR_PROFILES.md).
+
+## Stage 12 — ZynqFlash and CI
+
+The source import and private repository publication are documented in [Stage 12 ZynqFlash report](reports/STAGE12_ZYNQFLASH_RELEASE.md). GitHub Actions ultimately passed on Python 3.10 and 3.12 after importing both canonical and packaged board-profile JSON files.

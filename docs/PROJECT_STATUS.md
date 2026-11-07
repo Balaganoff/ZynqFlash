@@ -16,13 +16,13 @@ The detailed project hardware/storage/boot history remains in `HARDWARE.md`, `BO
 ## ZynqFlash 0.1.0
 
 - Python CLI and board profile are present; wheel SHA256 is `e1c9451861f456f525e5471150d9ae6075fc61f9e39dda54082cc6423298ac69`.
-- Offline source tests pass. The wheel can be built and its module CLI smoke-tested.
+- Offline source tests pass; GitHub Actions run 3 passed on Python 3.10 and 3.12. The wheel can be built and its module CLI smoke-tested.
 - `detect`, strict read-only `inspect`, existing-artifact backup packaging, local Buildroot command planning, firmware packaging/verification, reports and recovery outline are implemented.
 - UBI dry-run checks include EC header CRC, PEB size/alignment and VID/data offsets.
 - `flash --apply` is deliberately unavailable. No physical write engine or live raw+OOB NAND acquisition is present.
 - FakeUart is an offline transcript fixture, not hardware UART control.
 
-The private GitHub repository is `Balaganoff/ZynqFlash`. Raw NAND/SD captures, application configuration, SSH credentials and host private keys do not belong in source control.
+The private GitHub repository is `Balaganoff/ZynqFlash`; source/history import head is `a671e5eb0b99d66d6fa73aaac363d1898a06ebd4` (CI green). A formal Release/tag remains unpublished because the available GitHub API integration cannot create releases/tags. Raw NAND/SD captures, application configuration, SSH credentials and host private keys do not belong in source control.
 
 ## Role selector on the reference Buildroot system
 
