@@ -1,0 +1,24 @@
+{
+  "id": "diagnostic",
+  "board": "antminer-s9-xc7010-v1.2",
+  "status": "read-only-base-available",
+  "requires_sd": false,
+  "description": "Buildroot network, SSH, system logs and LEDs; WebSDR service stopped",
+  "services": [
+    "network",
+    "dropbear",
+    "syslog",
+    "klog",
+    "leds"
+  ],
+  "modules": [],
+  "adc_required": false,
+  "transmit_enabled": false,
+  "activation_enabled": true,
+  "reserved_memory": [
+    524288000,
+    2097152
+  ],
+  "fpga_sha256": null,
+  "bundle_sha256": null
+}

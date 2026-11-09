@@ -1,45 +1,145 @@
-# ZynqFlash
+# ZynqFlash operational guide
 
-ZynqFlash — host-side Python CLI для перечисления интерфейсов, read-only Linux inventory через SSH, копирования уже полученных backup artifacts с привязкой к экземпляру платы, упаковки firmware artifacts с JSON manifest/SHA256 и подготовки точного dry-run плана. Python 3.10+, runtime dependencies отсутствуют. Установка в пользовательское окружение:
+## Components
+
+`hardware/detect.py` acquires actual sysfs/DT/RAM measurements and verifies an
+explicit board profile. `hardware/ssh.py` carries strict SSH commands and binary
+streams, and enforces protected targets. `profile.py` validates geometry and
+partition alignment. `builder.py` configures Buildroot and creates profile-bound
+software artifacts. `firmware.py` seals/checks/extracts firmware packages.
+`backup.py` acquires/checks NAND and SD. `engines/nand.py` performs RAM migration,
+physical writes, readback and rollback. `recovery.py` restores checked backups
+or prepares SD/UART RAM recovery. `hardware/uart.py` retains read-only U-Boot
+audits. `resources/enter-ram.sh` implements the tested BusyBox PID 1 re-exec.
+Local JSONL transaction logs contain operations and outcomes, not credentials.
+
+## Connection
+
+Use `--target IP` (or `root@IP`), `--known-hosts FILE` and optional `--identity
+FILE`. Host-key checking is always strict; there is no accept-all key option.
+Provision keys through an existing trusted console/SSH session. Never commit
+private keys or device host keys. `detect` with no target lists local UARTs and
+available profiles. `inspect --target IP --profile ID` checks hardware without
+sending mutation commands. It does not claim a detected PCB silkscreen.
+
+## Profiles and installation boundaries
+
+V1.3 uses boot-area 0..32 MiB, rootfs 32..176 MiB, upgrade reserve 176..254 MiB,
+and BBT tail 254..256 MiB. Its legacy U-Boot reads DTB at 0x01020000 and uImage
+at 0x01100000. V1.2's independently measured map uses rootfs from 32 MiB to
+0x0ff20000 and a separate tail reserve; its U-Boot loads zImage/DTB from UBIFS
+using a boot script at 0x009c0000. These layouts are not interchangeable.
+
+The fixed boot slots are checked for bad blocks rather than silently shifted.
+UBI handles bad blocks and erase counters for rootfs. Linux on-die-ECC main
+writes are used; the program never synthesizes or replays OOB ECC bytes.
+Current boot image compatibility is checked before entering RAM or erasing.
+FSBL/FPGA/U-Boot replacement remains unqualified and is not attempted. An
+existing read-only MTD partition is refused for writes; use the matching RAM
+installer/kernel rather than forcing unknown MTD semantics.
+
+## Firmware format
+
+A `.pkg` is a bounded gzip tar of regular basename-only files. No symlinks,
+traversal, duplicate names or oversized extraction are accepted. A v3 manifest
+binds variant, profile, RAM, NAND geometry, ECC, layout, software revisions,
+boot compatibility, build provenance and artifact sizes/SHA256. All artifact
+hashes and SHA256SUMS are checked against the trusted local profile.
+
+Artifacts include zImage, profile DTB, uImage or boot script, rootfs.ubifs,
+rootfs.ubi, reference boot-image.bin, buildroot.config and recovery initramfs/FIT.
+The reference boot image is for compatibility checking and preservation; its
+presence is not permission or qualification to replay it through raw NAND.
+Checksums detect corruption; packages are not cryptographically signed releases.
+
+## Reproduce software inputs
+
+Host dependencies: Git, make, GCC build prerequisites for Buildroot, bc, rsync,
+Python 3.10+, device-tree-compiler, U-Boot mkimage/dumpimage, and normal Buildroot
+host dependencies documented in the pinned upstream tree.
 
 ```sh
-python3 -m venv "$HOME/.local/venvs/zynqflash"
-"$HOME/.local/venvs/zynqflash/bin/pip" install .
-mkdir -p "$HOME/.local/bin"
-ln -sfn "$HOME/.local/venvs/zynqflash/bin/zynqflash" "$HOME/.local/bin/zynqflash"
-export PATH="$HOME/.local/bin:$PATH"
-zynqflash --help
+scripts/prepare-stage14-sources.sh
+scripts/build-stage14-kernel.sh
+zynqflash build --profile antminer-s9-xc7010-v1.3 --variant linux --from-source
 ```
 
-В development checkout эквивалентно `python3 -m zynqflash ...`.
+The scripts pin Buildroot commit d5180309b1b66ef3b8eaccca70ad69be8e0729a1,
+Linux commit 19984dd147fa7fbb7cb14b17400263ad0925c189 and the SHA256-checked Bootlin
+2026.08-1 toolchain. eRadioSDR source is pinned in its Buildroot package. Kernel
+configuration, no-BBT-write patch and revision-specific DTS are in
+`buildroot/external/board/zynqflash/`. Buildroot defconfigs select the variant
+and services. User saved configs are inputs to olddefconfig and the complete
+Buildroot build, not runtime package-manager operations.
 
-## Команды
+Qualified BootGen images must be supplied from the owner's local artifacts at
+the profile's `builder.boot_image_cache` path. They are not downloaded, invented,
+or committed. Existing kernel/DTB caches are reused unless the kernel script is
+explicitly run. Cached builds record their exact original .config and hashes;
+`--config` creates a fresh output rather than relabeling a reused tree. Software
+sources/configuration are pinned, but UBIFS generates a fresh filesystem UUID;
+byte-identical package regeneration is not claimed.
 
-- `detect`: перечисляет локальные tty и профиль-кандидат. Сетевой поиск не делает. `--host user@host` выполняет только явно указанный SSH запрос со `StrictHostKeyChecking=yes` и `UpdateHostKeys=no`, оценивает совпадение SoC/board-family токенов и явно отмечает, что PCB revision не установлена программно.
-- `inspect --host root@...`: выполняет ограниченный набор чтения `/proc`, device-tree, MTD, network и mounts; сохраняет JSON. Ни root shell, ни произвольные пользовательские команды не передаются.
-- `backup --source-dir DIR --board-id ID --output DIR`: копирует существующий каталог локальных artifacts, сначала проверяет исходный `SHA256SUMS`, формирует новый instance-bound manifest и checksums. Это **не** читает плату, NAND, U-Boot environment или UART.
-- `build`: показывает Buildroot make command. `--execute` выполняет только локальную сборку.
-- `package`: создает firmware directory, `board-profile.json`, `manifest.json`, `SHA256SUMS`, README и копии явно переданных `NAME=PATH` файлов.
-- `verify DIR`: проверяет формат, profile, размеры и все SHA256; backup verifier при желании принимает ожидаемый `--board-id`.
-- `flash`: валидирует profile, package, размер/target и для UBI проверяет eraseblock alignment размера, UBI EC header magic/CRC, VID/data offsets и совпадение заявленного профиля с NAND page/PEB geometry, затем печатает plan. `--apply` намеренно завершится ошибкой: в текущем выпуске нет write engine.
-- `recover`: выводит профильную ручную схему; UART/U-Boot выполнение отключено.
-- `report`: создает Markdown report из профиля и опционального JSON inventory.
-- `menu`: небольшой интерактивный терминальный список.
+## Backup
 
-Примеры в [`../examples/`](../examples/).
+```sh
+zynqflash backup --target 192.168.1.55 --profile antminer-s9-xc7010-v1.3 --known-hosts FILE --output backups/my-board
+zynqflash backup --target IP --profile ID --known-hosts FILE --sd /dev/mmcblk0 --output backups/with-sd
+```
 
-## Профили
+Normal acquisition is ECC-aware main+OOB, preserving bad-block positions.
+`--raw` requests nanddump no-ECC reads, clearly labeled as an unqualified
+chip-level bypass; it does not turn an ECC-aware read into a raw recovery image.
+The manifest records format semantics, physical bad-block ioctl map, geometry,
+coverage and checksums. Bootloader, environment and kernel are covered by their
+physical boot-area ranges; rootfs is a separate partition capture. SD is an
+explicit whole block device, never a guessed host /dev/sdX.
 
-`profiles/antminer-s9-xc7010-v1.2.json` хранит аппаратные сведения, NAND layout, ECC оговорки, U-Boot offsets, интерфейсы, ограничения и recovery статус. `v1.2` в ID следует физической маркировке/сообщению, тогда как локальная схема обозначена Rev V1.0. Профиль валидирует границы/выравнивание и пересечения MTD partitions, но это не автоматическая аппаратная идентификация: `detect` не может отличить похожую плату только по наличию tty.
+A backup while UBIFS is mounted is marked non-atomic. Flash automatically backs
+up after detaching UBI. A complete V1.3 backup covers all 256 MiB plus OOB.
+V1.2's historical MTD map omits its tail reserve: the manifest reports that
+coverage gap instead of claiming a full chip capture. Expose a separately
+qualified read-only whole-chip/tail MTD for complete V1.2 archival acquisition.
+The reference target remains read-only; no helper is uploaded there.
 
-Добавление профиля: скопировать JSON, присвоить уникальный board ID, сохранить источник каждого числа и отделить measured от assumed. Не переносить environment/ECC/BBT offsets между U-Boot build или ревизиями.
+## Recovery
 
-## Package format
+SSH restore of a complete checked backup's rootfs and profile boot slots:
 
-Фактический package включает `manifest.json`, `board-profile.json`, выбранные artifacts, `SHA256SUMS`, README. Проект поддерживает имена `BOOT.BIN`, `image.ub`, `boot.scr`, `rootfs.ubi` как обычные component filenames; конкретный комплект не обязан содержать их все. Package manifest фиксирует board profile, SHA256 каждого файла и `write_performed:false`.
+```sh
+zynqflash recover --method ssh --target IP --profile ID --known-hosts FILE --backup backups/my-board
+zynqflash recover --method ssh --target IP --profile ID --known-hosts FILE --backup backups/my-board --apply --reboot
+```
 
-## Safety и текущий статус
+It verifies profile/layout and runs in detached RAM. Main bytes are decoded from
+the backup, written through Linux ECC and read back. Automatic recovery currently
+requires an unchanged zero-bad-block map; relocation recovery is not certified.
+Failure leaves RAM access and a journal for investigation. Boot chain and BBT
+are never restored wholesale by this command.
 
-Write execution выключен. Никаких настоящих NAND/SD операций ZynqFlash не проводит, даже с `flash --apply`. Не считайте dry-run план разрешением на физическую запись. Для будущего write engine требуются самостоятельные адаптеры для каждого ECC/controller path, stable device identity, проверка backup provenance, bad-block map, readback и recovery; проектные captures не являются ECC-validated универсальным recovery image. Верификация package/backup проверяет согласованность хешей, а не безопасность ECC или правильность образа для платы.
+Prepare an SD recovery directory using a separately qualified **SD** BOOT.BIN:
 
-`zynqflash/simulators.py` содержит фикстуру FakeUart и parser для ограниченного U-Boot banner/prompt transcript; это только unit-test fixture, не UART hardware driver или полноценная U-Boot emulator. Автоматическая NAND acquisition и запись не реализованы. `tests/test_zynqflash.py` использует синтетические временные каталоги и transcript; настоящая прошивка не тестировалась и запрещена в рамках этой разработки. В проверочной среде wheel собран через `setuptools.build_meta` и изолированно запущен через `python -m zynqflash`; `python3 -m pip` там отсутствует, поэтому пользовательская установка через pip документирована, но именно pip install не выполнен.
+```sh
+zynqflash recover --method sd --profile ID --ram-fit recovery.itb --boot-image /path/to/qualified-sd-BOOT.BIN --output build/sd-recovery
+```
+
+Copy the staged files onto the explicitly identified SD FAT partition, select
+SD boot physically and reset. This prepares files, not a whole-device SD writer.
+The Stage 13 stock SD path is known to boot V1.3; the newly generated recovery
+FIT/SD combination must be tested before claiming an end-to-end recovery fixture.
+
+At an already stopped U-Boot prompt, `recover --method uart --profile ID --port
+/dev/serial/by-id/... --ram-fit recovery.itb --apply` loads from SD and boots
+only after iminfo success. Add `--serverip IP` to use an externally running TFTP
+server instead of SD. The target must already have a suitable U-Boot ipaddr.
+No NAND write is sent by UART RAM recovery. If FSBL/U-Boot is gone, full recovery
+requires a separately proven SD/JTAG route; this release makes no such claim.
+
+## Logs and limitations
+
+`zynqflash logs --directory logs` lists transaction journals. Each write logs
+preflight, backup, erase/write, slot readback, UBIFS readback and result. The
+CLI returns nonzero on failed checks. A failure never prints a successful flash.
+V1.2 installer support is implemented but physical Stage 14 write testing is
+restricted to V1.3. RF/ADC, generic bootloader replacement, bad-block relocation
+recovery and other board profiles remain explicitly unverified.

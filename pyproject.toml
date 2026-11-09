@@ -4,19 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zynqflash"
-version = "0.1.0"
-description = "Read-only diagnostics, backup packaging, and dry-run planning for Zynq-7000 boards"
+version = "0.3.0.dev0"
+description = "Zynq-7000 diagnostics, backup packaging, and guarded hardware transports"
 readme = "docs/ZYNQFLASH.md"
 requires-python = ">=3.10"
 license = "LicenseRef-Proprietary"
 authors = [{ name = "WebSDR laboratory" }]
 dependencies = []
 
+[project.optional-dependencies]
+hardware = ["pyserial>=3.5"]
+
 [project.scripts]
 zynqflash = "zynqflash.cli:main"
 
 [tool.setuptools]
-packages = ["zynqflash", "zynqflash.engines", "zynqflash.data"]
+packages = ["zynqflash", "zynqflash.engines", "zynqflash.hardware", "zynqflash.data"]
 
 [tool.setuptools.package-data]
-zynqflash = ["data/*.json"]
+zynqflash = ["data/*.json", "resources/*.sh", "resources/*.c"]

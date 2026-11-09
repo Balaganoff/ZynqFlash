@@ -1,0 +1,18 @@
+{
+  "id": "analyzer",
+  "board": "antminer-s9-xc7010-v1.2",
+  "status": "blocked-no-application-or-iq",
+  "requires_sd": true,
+  "description": "No analyzer app or verified IQ input installed",
+  "services": [],
+  "modules": [],
+  "adc_required": true,
+  "transmit_enabled": false,
+  "activation_enabled": false,
+  "reserved_memory": [
+    524288000,
+    2097152
+  ],
+  "fpga_sha256": null,
+  "bundle_sha256": null
+}

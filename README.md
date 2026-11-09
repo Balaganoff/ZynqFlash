@@ -1,36 +1,78 @@
-# ZynqFlash
+# ZynqFlash 0.3
 
-Private host-side toolkit and laboratory record for Zynq-7000 boards. The first reference profile is Antminer S9 ControlBoard XC7010 V1.2. Board-specific NAND geometry, ECC, BBT, boot offsets and recovery methods must never be inferred for another revision.
+Profile-driven NAND installer for Antminer S9 XC7010 Linux and SDR Receiver.
+Python 3.10+ on the host; SSH and optional pyserial for hardware transport.
 
-## Current state
+Two firmware variants:
 
-The companion WebSDR project runs Buildroot from NAND on the reference board without an SD card. Its software WebSDR mode is explicitly marked `WEBSDR_TEST_SOURCE=1`; it provides no claim of physical ADC/RF reception. Runtime profiles `sdr` and `diagnostic` were switched and checked on hardware. Analyzer, transceiver and home profiles remain blocked pending their actual components/hardware. See [project status](docs/PROJECT_STATUS.md) and the chronological evidence in [reports](reports/).
+- **Linux:** clean Buildroot; choose packages/services through saved Buildroot
+  configurations and menuconfig. No eRadioSDR executable or service.
+- **SDR Receiver:** Buildroot with original eRadioSDR UI, HTTP/WebSocket/admin,
+  SDR/Diagnostic profiles, autostart, configuration persistence and LED service.
+  SOFTWARE TEST SOURCE is explicit. Real ADC/IQ and RF reception are unverified.
 
-## ZynqFlash 0.1.0
+V1.2 and V1.3 have independent geometry, layout, boot and memory profiles.
+PCB revision is never guessed from a hostname: select a profile explicitly;
+measured RAM, SoC, ECC and physical MTD offsets must match before erasing.
+The laboratory reference at 192.168.1.53 is protected against writes.
 
-Python 3.10+ CLI for local detection, strict read-only SSH inventory, packaging already-acquired backups, firmware manifest/SHA-256 verification, UBI dry-run planning, and recovery guidance. See [CLI documentation](docs/ZYNQFLASH.md).
-
-Physical write execution, live raw+OOB NAND capture, and hardware UART/U-Boot control are **not implemented**. `flash --apply` deliberately refuses. FakeUart is only a test fixture. Offline test success does not validate ECC, BBT or recovery on hardware.
-
-Install and run:
+## Install and use
 
 ```sh
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install .
-zynqflash --help
-python -m unittest discover -s tests -p 'test_zynqflash.py' -v
+python3 -m pip install '.[hardware]'
+zynqflash detect
+zynqflash inspect --target 192.168.1.55 --profile antminer-s9-xc7010-v1.3 --known-hosts /path/to/verified-known-hosts
+zynqflash build --profile antminer-s9-xc7010-v1.3 --variant linux
+zynqflash build --profile antminer-s9-xc7010-v1.3 --variant sdr
+zynqflash flash --target 192.168.1.55 --package /path/to/firmware.pkg --known-hosts /path/to/verified-known-hosts
+zynqflash flash --target 192.168.1.55 --package /path/to/firmware.pkg --known-hosts /path/to/verified-known-hosts --apply --reboot
+zynqflash verify --target 192.168.1.55 --profile antminer-s9-xc7010-v1.3 --known-hosts /path/to/verified-known-hosts
+zynqflash menu
 ```
 
-## Repository contents
+Without `--apply`, flash validates and prints its plan. Applying firmware first
+transitions a supported BusyBox NAND Linux into RAM, re-execs PID 1, detaches
+UBI, acquires and verifies a complete exposed NAND backup, then erases/writes
+bounded kernel/DTB/script and rootfs ranges. It verifies ECC-aware slot reads
+and the logical UBIFS volume hash before mounting. Boot chain and BBT are
+preserved. On failure it attempts checked slot/root recovery and leaves RAM
+SSH running; its transaction journal records whether rollback succeeded.
 
-- `zynqflash/`, `profiles/`, `tests/`: package, canonical board profile and offline tests.
-- `docs/`, `reports/`: Russian technical history and evidence; confirmed measurements are distinguished from hypotheses.
-- `firmware/`, `examples/`: package layout and safe examples.
-- `.github/workflows/ci.yml`: offline Python 3.10/3.12 CI.
+**Requirements:** a supported Linux MTD/ECC driver and BusyBox init, working
+strict-key SSH, and the profile's qualified existing FSBL/FPGA/U-Boot. Packages
+are checked against an exact ECC-aware compatibility reference of that boot
+image. This release does not replace BootROM/FSBL/U-Boot or certify recovery
+from an erased boot chain. SD/UART can supply a RAM installer when NAND Linux
+cannot start. Arbitrary Zynq boards require independently qualified profiles.
 
-The reference wheel SHA-256 is recorded in [release notes](docs/RELEASE_0.1.0.md). It is an artifact checksum, not a hardware qualification.
+## Customize and build
 
-## Safety and privacy
+```sh
+zynqflash customize --profile antminer-s9-xc7010-v1.3 --variant linux --menuconfig --output configs/my-linux.config
+zynqflash build --profile antminer-s9-xc7010-v1.3 --variant linux --config configs/my-linux.config --output build/my-linux
+```
 
-This repository is private. Never commit passwords, SSH/private host keys, access tokens, application secrets, raw NAND/SD captures, or firmware images containing credentials. Preserve a verified recovery path before any future write. Every future write adapter must be board/ECC-specific and include exact geometry, bad-block policy, verified backup provenance, readback verification, and recovery steps.
+Default builds reuse the laboratory's existing Stage 13/clean Linux artifacts.
+`--config` or `--from-source` invokes Buildroot with a separate output tree.
+No packages are installed into a running NAND filesystem. Configure Python,
+MQTT, GPIO/I2C/SPI tools and other Buildroot packages before building. Controller
+support is a kernel/DT choice. Default platform configs include SSH and NAND
+maintenance tools. `--authorized-key FILE.pub` can provision public access for
+a new RAM installer. Otherwise normal flashing preserves the target's access
+keys, network configuration and `/etc/zynqflash/user/` data.
+
+Pinned source preparation, dependencies, firmware formats and recovery are in
+[the operational guide](docs/ZYNQFLASH.md). Hardware qualification is tracked
+separately from feature implementation; do not infer RF or bootloader-recovery
+support from a successful package build.
+
+## Development
+
+```sh
+python -m unittest discover -s tests -p test_zynqflash.py -v
+python -m unittest discover -s tests -p test_stage14.py -v
+```
+
+GitHub Actions tests Python 3.10 and 3.12. NAND/SD backups, keys, captured user
+configuration, firmware binaries and build trees are local-only and excluded
+from source publication.

@@ -1,0 +1,25 @@
+config BR2_PACKAGE_WEBSDR
+	bool "OpenZynqSDR WebSDR application"
+	depends on BR2_TOOLCHAIN_USES_GLIBC
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on BR2_INSTALL_LIBSTDCPP
+	depends on !BR2_STATIC_LIBS
+	select BR2_PACKAGE_FFTW
+	select BR2_PACKAGE_FFTW_SINGLE
+	select BR2_PACKAGE_ZLIB
+	select BR2_PACKAGE_FDK_AAC
+	select BR2_PACKAGE_GPSD
+	select BR2_PACKAGE_LIBUNWIND
+	select BR2_PACKAGE_SQLITE
+	select BR2_PACKAGE_LIBCURL
+	select BR2_PACKAGE_LIBCONFIG
+	select BR2_PACKAGE_LIBGPIOD
+	select BR2_PACKAGE_LIBXCRYPT
+	help
+	  Build the OpenZynqSDR WebSDR receiver application. This enables the
+	  application and its library dependencies, but does not start it or
+	  exercise FPGA, SPI, GPIO, or transmit controls.
+
+comment "OpenZynqSDR needs glibc, threads, C++, and dynamic libraries"
+	depends on !BR2_TOOLCHAIN_USES_GLIBC || !BR2_TOOLCHAIN_HAS_THREADS || \
+		!BR2_INSTALL_LIBSTDCPP || BR2_STATIC_LIBS

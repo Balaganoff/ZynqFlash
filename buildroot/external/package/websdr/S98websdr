@@ -1,0 +1,167 @@
+#!/bin/sh
+
+APP=${WEBSDR_APP:-/usr/bin/websdr.bin}
+LEDCTL=${WEBSDR_LEDCTL:-/opt/websdr/bin/led-controller}
+RUN_DIR=${WEBSDR_RUN_DIR:-/run}
+PROFILE_FILE=${WEBSDR_ACTIVE_PROFILE_FILE:-/etc/websdr/active-profile}
+PID_FILE=$RUN_DIR/websdr-supervisor.pid
+LOG_FILE=${WEBSDR_LOG_FILE:-/tmp/websdr.log}
+LOG_FIFO=$RUN_DIR/websdr.logpipe
+LOG_MAX_BYTES=1048576
+NETWORK_WAIT_SECONDS=${WEBSDR_NETWORK_WAIT_SECONDS:-30}
+
+led_event() {
+	[ -x "$LEDCTL" ] && "$LEDCTL" event "$1" >/dev/null 2>&1 || true
+}
+
+log_to_ring() {
+	lines=0
+	while IFS= read -r line; do
+		printf '%s\n' "$line" >>"$LOG_FILE"
+		lines=$((lines + 1))
+		if [ "$lines" -ge 64 ]; then
+			size=$(wc -c <"$LOG_FILE")
+			if [ "$size" -gt "$LOG_MAX_BYTES" ]; then
+				tail -c 524288 "$LOG_FILE" >"$LOG_FILE.tmp" && mv "$LOG_FILE.tmp" "$LOG_FILE"
+			fi
+			lines=0
+		fi
+	done
+}
+
+append_supervisor_log() {
+	: >>"$LOG_FILE"
+	printf '%s %s\n' "$(date)" "$*" >>"$LOG_FILE"
+	if [ "$(wc -c <"$LOG_FILE")" -gt "$LOG_MAX_BYTES" ]; then
+		tail -c 524288 "$LOG_FILE" >"$LOG_FILE.tmp" && mv "$LOG_FILE.tmp" "$LOG_FILE"
+	fi
+}
+
+wait_for_eth0_ipv4() {
+	tries=0
+	while [ "$tries" -lt "$NETWORK_WAIT_SECONDS" ]; do
+		if ifconfig eth0 2>/dev/null | grep -q 'inet addr:'; then
+			append_supervisor_log "eth0 IPv4 ready; starting WebSDR"
+			return 0
+		fi
+		tries=$((tries + 1))
+		sleep 1
+	done
+	append_supervisor_log "eth0 IPv4 unavailable after $NETWORK_WAIT_SECONDS seconds; starting WebSDR without local admin auto-login"
+	return 1
+}
+
+start_supervisor() {
+	export LD_LIBRARY_PATH=/opt/websdr/lib:/usr/lib:/lib
+	wait_for_eth0_ipv4 || true
+	led_event websdr_starting
+	app_pid=
+	logger_pid=
+	stop_children() {
+		[ -n "$app_pid" ] && kill "$app_pid" 2>/dev/null
+		[ -n "$logger_pid" ] && kill "$logger_pid" 2>/dev/null
+		[ -n "$app_pid" ] && wait "$app_pid" 2>/dev/null
+		[ -n "$logger_pid" ] && wait "$logger_pid" 2>/dev/null
+		rm -f "$LOG_FIFO" "$LOG_FILE.tmp"
+		rm -f "$PID_FILE"
+		led_event system_ready
+		exit 0
+	}
+	trap stop_children TERM INT
+	while :; do
+		led_event websdr_starting
+		rm -f "$LOG_FIFO"
+		mkfifo "$LOG_FIFO" || exit 1
+		log_to_ring <"$LOG_FIFO" &
+		logger_pid=$!
+		WEBSDR_TEST_SOURCE=1 "$APP" -log >"$LOG_FIFO" 2>&1 &
+		app_pid=$!
+		ready_tries=0
+		while [ "$ready_tries" -lt 45 ]; do
+			if wget -q -T 1 -O /dev/null http://127.0.0.1:8073/ 2>/dev/null; then
+				led_event websdr_running
+				sleep 1
+				kill -0 "$app_pid" 2>/dev/null && led_event no_adc
+				break
+			fi
+			kill -0 "$app_pid" 2>/dev/null || break
+			ready_tries=$((ready_tries + 1))
+			sleep 1
+		done
+		wait "$app_pid"
+		rc=$?
+		app_pid=
+		wait "$logger_pid"
+		logger_pid=
+		rm -f "$LOG_FIFO"
+		led_event error
+		append_supervisor_log "websdr exited ($rc); restarting in 3 seconds"
+		sleep 3 &
+		app_pid=$!
+		wait "$app_pid"
+		app_pid=
+	done
+}
+
+selected_profile() {
+	if [ -s "$PROFILE_FILE" ]; then
+		IFS= read -r selected <"$PROFILE_FILE" || true
+	else
+		selected=sdr
+	fi
+	printf '%s' "$selected"
+}
+
+case "$1" in
+	start)
+		profile=$(selected_profile)
+		case "$profile" in
+			sdr) ;;
+			diagnostic)
+				append_supervisor_log "profile=diagnostic; WebSDR intentionally stopped; base network/SSH remain active"
+				led_event system_ready
+				exit 0
+				;;
+			*)
+				append_supervisor_log "unsupported or invalid active profile '$profile'; WebSDR not started"
+				exit 1
+				;;
+		esac
+		[ -x "$APP" ] || exit 0
+		if [ -s "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+			exit 0
+		fi
+		mkdir -p "$RUN_DIR"
+		if [ -f "$LOG_FILE" ] && [ "$(wc -c <"$LOG_FILE")" -gt "$LOG_MAX_BYTES" ]; then
+			tail -c 524288 "$LOG_FILE" >"$LOG_FILE.tmp" && mv "$LOG_FILE.tmp" "$LOG_FILE"
+		fi
+		rm -f "$PID_FILE"
+		start_supervisor >/dev/null 2>&1 &
+		echo $! >"$PID_FILE"
+		;;
+	stop)
+		if [ -s "$PID_FILE" ]; then
+			pid=$(cat "$PID_FILE")
+			kill -TERM "$pid" 2>/dev/null || true
+			tries=0
+			while kill -0 "$pid" 2>/dev/null && [ "$tries" -lt 10 ]; do
+				sleep 1
+				tries=$((tries + 1))
+			done
+			if kill -0 "$pid" 2>/dev/null; then
+				echo "WebSDR supervisor $pid did not stop within 10 seconds" >&2
+				exit 1
+			fi
+		fi
+		;;
+	restart)
+		"$0" stop || exit $?
+		"$0" start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart}" >&2
+		exit 1
+		;;
+esac
+
+exit 0

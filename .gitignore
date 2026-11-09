@@ -1,37 +1,19 @@
-# Python
 __pycache__/
-*.py[cod]
+*.pyc
+/buildroot/upstream/
+/buildroot/output/
+/backups/
+/images/*
+/logs/*.bin
+/logs/*.events.jsonl
+/research/initial-audit/
+
+/build/
+/research/
+/logs/
+/images/
 *.egg-info/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.venv/
-venv/
-build/
-dist/
-
-# Local runtime and credentials
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-id_ed25519
-id_rsa
-known_hosts
-*.log
-
-# Device-specific sensitive captures and backups
-backups/
-nand-dumps/
-raw-oob/
-*.raw
-*.oob
-*.nand
-*.img
-*.bin
-*.ubi
-*.itb
-*.wic
-
-# Keep explicit, reviewed example manifests/configuration in version control.
+**/authorized_keys
+**/*host_key*
+/dist/
+/.venv/

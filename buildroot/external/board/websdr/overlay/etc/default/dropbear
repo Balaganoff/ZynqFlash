@@ -1,0 +1,2 @@
+# Stage 2 RAM prototype: SSH key authentication only; ephemeral host keys in RAM.
+DROPBEAR_ARGS="-s"

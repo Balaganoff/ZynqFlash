@@ -1,0 +1,21 @@
+#!/bin/sh
+# Emit only the ephemeral Dropbear public-key fingerprint on the UART console.
+# This lets the operator pin SSH after RAM boot without accepting an unknown key.
+case "$1" in
+  start)
+    key=/etc/dropbear/dropbear_ed25519_host_key
+    tries=0
+    while [ ! -s "$key" ] && [ "$tries" -lt 20 ]; do
+      sleep 1
+      tries=$((tries + 1))
+    done
+    if [ -s "$key" ] && command -v dropbearkey >/dev/null 2>&1; then
+      echo "STAGE13_DROPBEAR_ED25519_FINGERPRINT_BEGIN"
+      dropbearkey -y -f "$key" 2>/dev/null | sed -n '/Fingerprint:/p'
+      echo "STAGE13_DROPBEAR_ED25519_FINGERPRINT_END"
+    fi
+    ;;
+  stop) ;;
+  *) echo "Usage: $0 {start|stop}" >&2; exit 1 ;;
+esac
+exit 0

@@ -1,0 +1,168 @@
+"""Physical ECC-aware slot and UBI writer, executed only from detached RAM root."""
+from __future__ import annotations
+import json
+import shlex
+import tempfile
+import time
+from pathlib import Path
+from .. import backup,firmware
+from ..hardware.detect import inspect,qualify
+from ..manifest import ManifestError,sha256_file
+
+class FlashError(RuntimeError):pass
+
+def q(s):return shlex.quote(str(s))
+def journal(logfile,event,**data):
+    path=Path(logfile);path.parent.mkdir(parents=True,exist_ok=True)
+    with path.open('a') as f:f.write(json.dumps({'time':time.time(),'event':event,**data},sort_keys=True)+'\n')
+
+def enter_ram(ssh,*,timeout=90):
+    info=inspect(ssh)
+    if info.get('root_type') in {'tmpfs','rootfs'} and info.get('ram_state')=='ZYNQFLASH_RAM_READY':return
+    ssh.guard_write()
+    resource=Path(__file__).parents[1]/'resources/enter-ram.sh'
+    ssh.upload(resource,'/run/zynqflash-enter-ram.sh')
+    # SSH dies while PID 1 re-execs; local controller reconnects and proves detach.
+    try:ssh.run('nohup sh /run/zynqflash-enter-ram.sh >/dev/console 2>&1 </dev/null &',mutate=True,timeout=5)
+    except Exception:pass
+    end=time.monotonic()+timeout;last=''
+    while time.monotonic()<end:
+        time.sleep(2)
+        try:
+            info=inspect(ssh)
+            if info.get('root_type') in {'tmpfs','rootfs'} and info.get('ram_state')=='ZYNQFLASH_RAM_READY':return
+            last=str(info.get('ram_state'))
+        except Exception as e:last=str(e)
+    raise FlashError('RAM transition not proven; no erase permitted: '+last)
+
+def require_ram(ssh):
+    info=inspect(ssh)
+    if info.get('root_type') not in {'tmpfs','rootfs'} or info.get('ram_state')!='ZYNQFLASH_RAM_READY':raise FlashError('flash requires verified RAM root with detached old UBIFS')
+    if ssh.run('ls /sys/class/ubi/ubi[0-9]/mtd_num 2>/dev/null || true').strip():raise FlashError('UBI still attached; refuse erase')
+    return info
+
+def check_images(profile,directory,data):
+    from .plan import _validate_ubi_image
+    _validate_ubi_image(Path(directory)/'rootfs.ubi',profile)
+    install=profile.nand['installation'];part=profile.nand['partitions'][install['root_partition']]
+    if (Path(directory)/'rootfs.ubi').stat().st_size>part['size_bytes']:raise FlashError('UBI image exceeds root partition')
+    erase=profile.nand['geometry']['eraseblock_bytes'];intervals=[]
+    for name,slot in install['slots'].items():
+        p=Path(directory)/slot['artifact'];start=slot['offset_bytes'];cap=slot['capacity_bytes'];parent=profile.nand['partitions'][slot['partition']]
+        if not p.is_file() or p.stat().st_size>cap:raise FlashError('slot image missing or too large: '+name)
+        end=start+((p.stat().st_size+erase-1)//erase)*erase
+        chain=install['boot_chain']
+        if start < chain['offset_bytes']+chain['capacity_bytes'] and end > chain['offset_bytes']:raise FlashError('slot overlaps preserved BootROM/FSBL/U-Boot range')
+        if parent.get('read_only'):raise FlashError('slot overlaps a preserved partition')
+        if start%erase or start<parent['offset_bytes'] or end>min(parent['offset_bytes']+parent['size_bytes'],start+cap):raise FlashError('slot erase range outside profile bounds')
+        intervals.append((start,end,name))
+    for a,b in zip(sorted(intervals),sorted(intervals)[1:]):
+        if a[1]>b[0]:raise FlashError('slot erase ranges overlap')
+    return intervals
+
+def write_slot(ssh,mtd,offset,image,remote):
+    size=Path(image).stat().st_size;erase=mtd['erasesize'];blocks=(size+erase-1)//erase
+    if offset<0 or offset%erase or offset+blocks*erase>mtd['size']:raise FlashError('physical slot outside measured MTD')
+    if not mtd['flags']&0x400:raise FlashError('target MTD is read-only')
+    ssh.upload(image,remote)
+    ssh.run(f'set -e; flash_erase /dev/{mtd["device"]} {offset} {blocks}; nandwrite -p -s {offset} /dev/{mtd["device"]} {q(remote)}',timeout=300,mutate=True)
+    # nanddump rounds length to a page. Hash only input bytes, preserving exact size.
+    result=ssh.run(f'set -e; nanddump -q --bb=skipbad -s {offset} -l {size} /dev/{mtd["device"]} | head -c {size} | sha256sum',timeout=180)
+    if result.split()[0]!=sha256_file(Path(image)):raise FlashError('slot readback hash mismatch')
+
+def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_tool=None):
+    log=log or Path('logs/stage14-flash.jsonl');data=firmware.verify(directory,profile);check_images(profile,directory,data)
+    info=inspect(ssh);measured=qualify(profile,info)
+    boot=Path(directory)/'boot-image.bin';m=measured['boot-area'];size=boot.stat().st_size
+    if size>profile.nand['installation']['boot_chain']['capacity_bytes']:raise FlashError('reference boot image exceeds preserved chain')
+    boot_hash=ssh.run(f'nanddump -q --bb=skipbad -s 0 -l {size} /dev/{m["device"]} | head -c {size} | sha256sum',timeout=120).split()[0]
+    if boot_hash!=sha256_file(boot):raise FlashError('installed FSBL/FPGA/U-Boot does not match package compatibility reference')
+    plan={'profile':profile.board_id,'variant':data['variant'],'root_partition':profile.nand['installation']['root_partition'],'slots':profile.nand['installation']['slots'],'boot_chain':'preserved','apply':apply}
+    journal(log,'preflight',plan=plan,inventory=info)
+    if not apply:return plan
+    ssh.guard_write();enter_ram(ssh);info=require_ram(ssh);measured=qualify(profile,info)
+    if not audit_tool:raise FlashError('physical bad-block audit tool is required for applying firmware')
+    if backup_dir is None:raise FlashError('automatic backup destination is required')
+    saved=backup.acquire(ssh,profile,backup_dir,audit_tool=audit_tool)
+    if not saved['whole_nand_covered'] and profile.board_id.endswith('v1.3'):raise FlashError('NAND backup incomplete')
+    for dev,m in saved['bad_block_maps'].items():
+        if m['bad_blocks'] is None:raise FlashError('bad-block map unavailable')
+    install=profile.nand['installation'];root=measured[install['root_partition']]
+    # Fixed-offset kernel/DTB slots cannot silently shift through a bad block.
+    for name,slot in install['slots'].items():
+        m=measured[slot['partition']];relative=slot['offset_bytes']-m['offset'];end=relative+slot['capacity_bytes']
+        if any(relative//m['erasesize']<=b<(end+m['erasesize']-1)//m['erasesize'] for b in saved['bad_block_maps'][m['device']]['bad_blocks']):raise FlashError('bad block in fixed boot slot '+name)
+    if not root['flags']&0x400:raise FlashError('root MTD is read-only')
+    ssh.run('mkdir -p /run/zynqflash; chmod 700 /run/zynqflash',mutate=True)
+    ssh.upload(Path(directory)/'rootfs.ubi','/run/zynqflash/rootfs.ubi')
+    journal(log,'backup_verified',path=str(backup_dir))
+    try:
+        ssh.run(f'ubiformat /dev/{root["device"]} -y -q -s {root["writesize"]} -O {profile.nand["ubi_geometry_observed"]["vid_header_offset"]} -f /run/zynqflash/rootfs.ubi',timeout=600,mutate=True)
+        journal(log,'root_formatted')
+        for name,slot in install['slots'].items():
+            m=measured[slot['partition']]
+            write_slot(ssh,m,slot['offset_bytes']-m['offset'],Path(directory)/slot['artifact'],'/run/zynqflash/'+slot['artifact'])
+            journal(log,'slot_readback_ok',slot=name)
+        ssh.run(f'ubiattach /dev/ubi_ctrl -m {root["device"][3:]} -O {profile.nand["ubi_geometry_observed"]["vid_header_offset"]}',timeout=120,mutate=True)
+        row=next(r for r in data['artifacts'] if r['file']=='rootfs.ubifs')
+        digest=ssh.run(f'head -c {row["size_bytes"]} /dev/ubi0_0 | sha256sum',timeout=120).split()[0]
+        if digest!=row['sha256']:raise FlashError('UBIFS logical volume readback hash mismatch')
+        journal(log,'ubifs_readback_ok',sha256=digest)
+        # Preserve access and user configuration separately from immutable package inputs.
+        script='''set -e
+mkdir -p /mnt/zynqflash-root
+mount -t ubifs ubi0:rootfs /mnt/zynqflash-root
+r=/mnt/zynqflash-root
+mkdir -p "$r/etc/dropbear" "$r/root/.ssh" "$r/etc/zynqflash"
+cp -a /etc/dropbear/. "$r/etc/dropbear/"
+cp -a /root/.ssh/. "$r/root/.ssh/"
+chmod 700 "$r/root/.ssh"
+[ ! -f "$r/root/.ssh/authorized_keys" ] || chmod 600 "$r/root/.ssh/authorized_keys"
+cp /etc/network/interfaces "$r/etc/network/interfaces"
+[ ! -d /etc/zynqflash/user ] || cp -a /etc/zynqflash/user "$r/etc/zynqflash/"
+'''
+        if data['variant']=='sdr':script+='''
+if [ -d /etc/websdr ]; then cp -a /etc/websdr/. "$r/etc/websdr/"; fi
+'''
+        script+='''
+sync
+cat "$r/etc/zynqflash/installation.json"
+umount "$r"
+ubidetach /dev/ubi_ctrl -d 0
+'''
+        ssh.run(script,timeout=120,mutate=True)
+        journal(log,'installation_verified',variant=data['variant'])
+        return {**plan,'backup':str(backup_dir),'verified':True}
+    except Exception as exc:
+        journal(log,'flash_failed',error=str(exc),recovery_backup=str(backup_dir))
+        # Keep RAM SSH alive. Recovery uses checked ECC-aware slices, not raw OOB replay.
+        try:
+            restore(ssh,profile,backup_dir,log=log,audit_tool=audit_tool)
+            journal(log,'automatic_rollback_verified')
+        except Exception as rollback:
+            journal(log,'rollback_failed',error=str(rollback))
+        raise FlashError('flash failed; see transaction journal and recovery backup: '+str(exc)) from exc
+
+def restore(ssh,profile,directory,*,log=None,audit_tool=None):
+    saved=backup.verify(directory)
+    if saved['board_profile']!=profile.board_id:raise FlashError('recovery profile mismatch')
+    info=inspect(ssh)
+    if info.get('root_type') not in {'tmpfs','rootfs'} or info.get('ram_state')!='ZYNQFLASH_RAM_READY':raise FlashError('recovery requires RAM root')
+    ssh.run('umount /mnt/zynqflash-root 2>/dev/null || true; ubidetach /dev/ubi_ctrl -d 0 2>/dev/null || true; rm -f /run/zynqflash/rootfs.ubi',mutate=True)
+    info=require_ram(ssh);measured=qualify(profile,info);install=profile.nand['installation']
+    for row in saved['files']:
+        if 'mtd' not in row:continue
+        old=row['mtd'];new=measured.get(old['name'])
+        if not new or new['offset']!=old['offset'] or new['size']!=old['size']:raise FlashError('recovery physical layout changed')
+        if saved['bad_block_maps'][old['device']]['bad_blocks']!=[]:raise FlashError('automatic recovery with bad-block relocation is unqualified; use RAM recovery investigation')
+    ssh.run('umount /mnt/zynqflash-root 2>/dev/null || true; ubidetach /dev/ubi_ctrl -d 0 2>/dev/null || true; mkdir -p /run/zynqflash',mutate=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        name=install['root_partition'];m=measured[name];row=next(r for r in saved['files'] if r.get('mtd',{}).get('name')==name)
+        main=Path(tmp)/'root-main.bin';backup.main_area(directory,row,main)
+        write_slot(ssh,m,0,main,'/run/zynqflash/restore-root.bin')
+        for slot in install['slots'].values():
+            m=measured[slot['partition']];row=next(r for r in saved['files'] if r.get('mtd',{}).get('name')==slot['partition'])
+            main=Path(tmp)/slot['artifact'];offset=slot['offset_bytes']-m['offset']
+            backup.main_area(directory,row,main,offset=offset,length=slot['capacity_bytes'])
+            write_slot(ssh,m,offset,main,'/run/zynqflash/restore-slot.bin')
+    if log:journal(log,'recovery_readback_verified')

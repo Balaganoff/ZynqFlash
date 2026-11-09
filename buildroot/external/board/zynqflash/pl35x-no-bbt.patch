@@ -1,0 +1,14 @@
+--- a/drivers/mtd/nand/raw/pl35x-nand-controller.c
++++ b/drivers/mtd/nand/raw/pl35x-nand-controller.c
+@@ -1058,7 +1058,9 @@
+ 	plnand->cs = cs;
+ 
+ 	chip = &plnand->chip;
+ 	chip->options = NAND_BUSWIDTH_AUTO | NAND_USES_DMA | NAND_NO_SUBPAGE_WRITE;
+-	chip->bbt_options = NAND_BBT_USE_FLASH;
++	/* Stage 13 diagnostic: never scan, create, or repair the flash BBT. */
++	chip->options |= NAND_SKIP_BBTSCAN;
++	chip->bbt_options = 0;
+ 	chip->controller = &nfc->controller;
+ 	mtd = nand_to_mtd(chip);
+ 	mtd->dev.parent = nfc->dev;

@@ -1,0 +1,135 @@
+#!/bin/sh
+# Safe role selector. Only the software-test SDR and base diagnostic role are active.
+PROFILE_FILE=${WEBSDR_ACTIVE_PROFILE_FILE:-/etc/websdr/active-profile}
+PROFILE_DIR=${WEBSDR_PROFILE_DIR:-/etc/websdr/profiles.d}
+WEBSDR_SERVICE=${WEBSDR_SERVICE:-/etc/init.d/S98websdr}
+LED_SERVICE=${WEBSDR_LED_SERVICE:-/etc/init.d/S97leds}
+
+current_profile() {
+	if [ -s "$PROFILE_FILE" ]; then
+		IFS= read -r current <"$PROFILE_FILE" || true
+	else
+		current=sdr
+	fi
+	printf '%s' "$current"
+}
+
+usage() {
+	cat <<'EOF'
+Usage: websdr-profile {list|status|select PROFILE}
+
+Selectable roles:
+  sdr          Original WebSDR with explicit synthetic test source (NO ADC/RF)
+  diagnostic   Base Buildroot, network/SSH/LED only; WebSDR stopped
+
+Other stored roles are listed with their hardware/software blockers and cannot
+be activated by this release.
+EOF
+}
+
+list_profiles() {
+	printf '%-14s %-12s %s\n' ID STATUS DESCRIPTION
+	printf '%-14s %-12s %s\n' sdr available 'WebSDR software test source; no ADC or RF'
+	printf '%-14s %-12s %s\n' diagnostic available 'Base system; WebSDR remains stopped'
+	printf '%-14s %-12s %s\n' analyzer blocked 'No analyzer application / verified IQ input'
+	printf '%-14s %-12s %s\n' transceiver blocked 'No RF hardware; TX path intentionally disabled'
+	printf '%-14s %-12s %s\n' home blocked 'No home-automation devices or service bundle'
+}
+
+write_profile() {
+	value=$1
+	[ -r "$PROFILE_DIR/$value.json" ] || {
+		echo "profile metadata missing: $PROFILE_DIR/$value.json" >&2
+		return 1
+	}
+	dir=${PROFILE_FILE%/*}
+	[ "$dir" = "$PROFILE_FILE" ] && dir=.
+	mkdir -p "$dir" || return 1
+	tmp=$PROFILE_FILE.tmp.$$
+	(umask 077; printf '%s\n' "$value" >"$tmp") || { rm -f "$tmp"; return 1; }
+	mv -f "$tmp" "$PROFILE_FILE" || { rm -f "$tmp"; return 1; }
+	sync
+}
+
+restore_previous() {
+	old=$1
+	if [ "$old" = sdr ]; then
+		write_profile sdr
+		"$WEBSDR_SERVICE" start || true
+	else
+		write_profile diagnostic
+		"$WEBSDR_SERVICE" stop || true
+	fi
+}
+
+select_profile() {
+	requested=$1
+	case "$requested" in
+		sdr|diagnostic) ;;
+		analyzer)
+			echo "analyzer is unavailable: no analyzer application or verified IQ source is installed" >&2
+			return 2
+			;;
+		transceiver)
+			echo "transceiver is unavailable: no RF hardware; transmit path is not enabled" >&2
+			return 2
+			;;
+		home)
+			echo "home is unavailable: no home-automation devices or service bundle is installed" >&2
+			return 2
+			;;
+		*) echo "unknown profile: $requested" >&2; return 2 ;;
+	esac
+	if [ "$(id -u)" != 0 ]; then
+		echo "select requires root" >&2
+		return 1
+	fi
+	old=$(current_profile)
+	if [ "$requested" = diagnostic ]; then
+		if ! "$WEBSDR_SERVICE" stop; then
+			echo "WebSDR did not stop; active profile unchanged" >&2
+			return 1
+		fi
+		if ! write_profile diagnostic; then
+			restore_previous "$old"
+			return 1
+		fi
+		"$LED_SERVICE" start >/dev/null 2>&1 || true
+		/opt/websdr/bin/led-controller event system_ready >/dev/null 2>&1 || true
+	else
+		if ! write_profile sdr; then return 1; fi
+		if ! "$WEBSDR_SERVICE" start; then
+			restore_previous "$old"
+			echo "WebSDR failed to start; previous profile restored" >&2
+			return 1
+		fi
+	fi
+	printf 'active profile: %s\n' "$requested"
+	return 0
+}
+
+case "${1:-}" in
+	list)
+		list_profiles
+		;;
+	status)
+		profile=$(current_profile)
+		case "$profile" in
+		sdr)
+			if [ -s /run/websdr-supervisor.pid ] && kill -0 "$(cat /run/websdr-supervisor.pid)" 2>/dev/null; then
+				printf 'active profile: sdr (SOFTWARE TEST SOURCE — NO ADC/RF; supervisor running)\n'
+			else
+				printf 'selected profile: sdr (SOFTWARE TEST SOURCE — NO ADC/RF; supervisor not running)\n'
+				exit 1
+			fi
+			;;
+		diagnostic) printf 'active profile: diagnostic (WebSDR stopped; network/SSH remain enabled)\n' ;;
+			*) printf 'invalid active profile: %s\n' "$profile" >&2; exit 1 ;;
+		esac
+		;;
+	select)
+		[ "$#" -eq 2 ] || { usage >&2; exit 2; }
+		select_profile "$2"
+		;;
+	*) usage >&2; exit 2 ;;
+esac

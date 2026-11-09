@@ -1,0 +1,238 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 331d6fe..0e1bb7e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -6,6 +6,10 @@ include(ExternalProject)
+ set(UPSTREAM_DIR ${CMAKE_SOURCE_DIR})
+ 
+ find_program(MINIFY_COMMAND NAMES minify)
++option(WEBSDR_MINIFY_ASSETS "Minify embedded web assets" OFF)
++if(WEBSDR_MINIFY_ASSETS AND NOT MINIFY_COMMAND)
++    message(FATAL_ERROR "WEBSDR_MINIFY_ASSETS requires the minify host tool")
++endif()
+ 
+ option(ZYNQ "Build for Zynq7000 serial based WebSDR" ON)
+ option(RPI "Build for RPI serial based WebSDR" OFF)
+@@ -18,6 +22,7 @@ endif(NOT CMAKE_BUILD_TYPE)
+ 
+ # set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
+ set (CMAKE_CXX_STANDARD 11)
++set (CMAKE_C_STANDARD 11)
+ 
+ set(CMAKE_CXX_FLAGS "-Wall -fsingle-precision-constant -pthread")
+ set(CMAKE_CXX_FLAGS_DEBUG "-g -O0")
+@@ -50,8 +55,7 @@ pkg_check_modules(GPS REQUIRED libgps)
+ pkg_check_modules(UNWIND REQUIRED libunwind)
+ pkg_check_modules(SQLite3 REQUIRED sqlite3)
+ pkg_check_modules(CURL REQUIRED libcurl)
+-
+-set(CONFIG_LIBRARIES "/usr/lib/arm-linux-gnueabihf/libconfig++.a")
++pkg_check_modules(CONFIG REQUIRED libconfig++)
+ 
+ find_program(CCACHE_FOUND ccache)
+ 
+@@ -242,7 +246,7 @@ target_link_libraries(websdr.bin PRIVATE crypt)
+ target_link_libraries(websdr.bin PRIVATE gpiod)
+ 
+ target_link_libraries(websdr.bin PRIVATE
+-    libfftw3f.a libfftw3f_threads.a
++    fftw3f_threads fftw3f
+     ${ZLIB_LIBRARIES}
+     ${GPS_LIBRARIES}
+     ${FDKAAC_LIBRARIES}
+@@ -271,12 +275,14 @@ if (${CURRENT_MONTH_DAY} MATCHES "^0[0-9].*")
+ endif()
+ 
+ set(DIR_DATA /tmp/kiwi.data)
++set(WEBSDR_CONFIG_DIR "/etc/websdr" CACHE PATH "Runtime configuration directory")
++set(WEBSDR_SAMPLES_DIR "/srv/websdr/samples" CACHE PATH "External sample-data directory")
+ 
+ target_compile_definitions(websdr.bin PUBLIC
+     VERSION_MAJ=${CURRENT_YEAR} VERSION_MIN=${CURRENT_MONTH_DAY}
+     KIWI KIWISDR
+-    DIR_CFG="/home/ubuntu/sdr/config"
+-    DIR_SAMPLES="/home/ubuntu/sdr/config/samples"
++    DIR_CFG="${WEBSDR_CONFIG_DIR}"
++    DIR_SAMPLES="${WEBSDR_SAMPLES_DIR}"
+     CFG_PREFIX=""
+     DIR_DATA=STRINGIFY\(${DIR_DATA}\)
+     BUILD_DIR="${PROJECT_BINARY_DIR}"
+@@ -295,6 +301,7 @@ target_compile_definitions(websdr.bin PUBLIC
+ )
+ 
+ target_compile_options(websdr.bin PUBLIC ${PLATFORM_FLAGS})
++target_compile_definitions(websdr.bin PUBLIC _GNU_SOURCE)
+ 
+ # ----------------------- Build FILES embeded
+ file(GLOB_RECURSE FILES_EMBED_JS RELATIVE ${UPSTREAM_DIR}/web
+@@ -366,7 +373,7 @@ foreach(file ${FILES_EMBED_FILES})
+     file(MAKE_DIRECTORY "${PROJECT_BINARY_DIR}/htdoc/${FOLDER}")
+ 
+     LIST(APPEND FILES_EMBED_FILES_OUTPUT ${PROJECT_BINARY_DIR}/htdoc/${target_path})
+-    if(${file} MATCHES "\\.css$" AND NOT ${CMAKE_BUILD_TYPE} STREQUAL "Debug")
++    if(WEBSDR_MINIFY_ASSETS AND ${file} MATCHES "\\.css$" AND NOT ${CMAKE_BUILD_TYPE} STREQUAL "Debug")
+         add_custom_command(
+             OUTPUT ${PROJECT_BINARY_DIR}/htdoc/${target_path}
+             DEPENDS ${UPSTREAM_DIR}/web/${file}
+@@ -375,7 +382,7 @@ foreach(file ${FILES_EMBED_FILES})
+                 -o ${PROJECT_BINARY_DIR}/htdoc/${target_path} # Destination path in build directory
+             COMMENT "Minify CSS ${file} to ${target_path}"
+         )
+-    elseif(${file} MATCHES "\\.js$" AND NOT ${CMAKE_BUILD_TYPE} STREQUAL "Debug")
++    elseif(WEBSDR_MINIFY_ASSETS AND ${file} MATCHES "\\.js$" AND NOT ${CMAKE_BUILD_TYPE} STREQUAL "Debug")
+         add_custom_command(
+             OUTPUT ${PROJECT_BINARY_DIR}/htdoc/${target_path}
+             DEPENDS ${UPSTREAM_DIR}/web/${file}
+@@ -384,7 +391,7 @@ foreach(file ${FILES_EMBED_FILES})
+                 -o ${PROJECT_BINARY_DIR}/htdoc/${target_path} # Destination path in build directory
+             COMMENT "Minify JS ${file} to ${target_path}"
+         )
+-    elseif(${file} MATCHES "\\.html$" AND NOT ${CMAKE_BUILD_TYPE} STREQUAL "Debug")
++    elseif(WEBSDR_MINIFY_ASSETS AND ${file} MATCHES "\\.html$" AND NOT ${CMAKE_BUILD_TYPE} STREQUAL "Debug")
+         add_custom_command(
+             OUTPUT ${PROJECT_BINARY_DIR}/htdoc/${target_path}
+             DEPENDS ${UPSTREAM_DIR}/web/${file}
+@@ -477,92 +484,43 @@ foreach(file ${config_FILES})
+ endforeach()
+ add_custom_target(copy_config_target DEPENDS ${FILES_CONFIG_OUTPUT})
+ 
+-add_custom_command(
+-    COMMAND ${CMAKE_COMMAND} -E copy
+-        ${UPSTREAM_DIR}/extensions/DRM/FDK-AAC/lib/arm32/libfdk-aac.so.2.0.1
+-        ${PROJECT_BINARY_DIR}/libfdk-aac.so
+-    OUTPUT ${PROJECT_BINARY_DIR}/libfdk-aac.so
+-    COMMENT "Copying libfdk-aac.so to build directory"
+-)
+-add_custom_target(copy_libfdk_target DEPENDS ${PROJECT_BINARY_DIR}/libfdk-aac.so)
+-
+ add_dependencies(websdr.bin copy_config_target)
+-add_dependencies(websdr.bin copy_libfdk_target)
+-
+-# Function to download the file only if it's outdated or doesn't exist
+-function(download_if_needed url local_file)
+-    # Check if the local file exists
+-    if(EXISTS "${local_file}")
+-        # Get the local file's modification time
+-        file(TIMESTAMP "${local_file}" LOCAL_TIMESTAMP)
+-    else()
+-        # If it doesn't exist, set LOCAL_TIMESTAMP to a very old time
+-        set(LOCAL_TIMESTAMP 0)
+-    endif()
+-
+-    # Fetch the remote file's modification time
+-    file(DOWNLOAD "${url}" "${local_file}.tmp" STATUS status)
+-    if(NOT status EQUAL 0)
+-        message(FATAL_ERROR "Failed to download file: ${status}")
+-    endif()
+-
+-    file(TIMESTAMP "${local_file}.tmp" REMOTE_TIMESTAMP)
+-
+-    # Compare timestamps
+-    if(REMOTE_TIMESTAMP GREATER LOCAL_TIMESTAMP)
+-        # Only rename if the remote file is newer
+-        file(RENAME "${local_file}.tmp" "${local_file}")
+-        message(STATUS "Downloaded new version of the file: ${local_file}")
+-    else()
+-        # Clean up the temporary file
+-        file(REMOVE "${local_file}.tmp")
+-        message(STATUS "Local file is up to date: ${local_file}")
+-    endif()
+-endfunction()
+-
+-download_if_needed("http://www.eibispace.de/dx/sked-b24.csv" ${PROJECT_BINARY_DIR}/sked-current.csv)
+-
+-add_executable(eibi_proc ${UPSTREAM_DIR}/pkgs/EiBi/eibi_proc.cpp)
+-target_include_directories(eibi_proc PUBLIC
+-    "."
+-    ${PLATFORM_INC}
+-    "${UPSTREAM_DIR}/"
+-    "${UPSTREAM_DIR}/support"
+-    "${UPSTREAM_DIR}/init"
+-    "${UPSTREAM_DIR}/rx"
+-    "${UPSTREAM_DIR}/web"
+-    "${UPSTREAM_DIR}/dev"
+-    "${UPSTREAM_DIR}/rx/CuteSDR"
+-    "${UPSTREAM_DIR}/rx/csdr"
+-    "${UPSTREAM_DIR}/rx/Teensy"
+-    "${UPSTREAM_DIR}/rx/kiwi"
+-    "${UPSTREAM_DIR}/rx/wdsp"
+-    "${UPSTREAM_DIR}/rx/CMSIS"
+-    "${UPSTREAM_DIR}/rx/fldigi/rsid"
+-    "${UPSTREAM_DIR}/rx/fldigi"
+-    "${UPSTREAM_DIR}/net"
+-
+-    "${UPSTREAM_DIR}/extensions"
+-    "${UPSTREAM_DIR}/extensions/noise_blank"
+-    "${UPSTREAM_DIR}/extensions/wspr"
+-    "${UPSTREAM_DIR}/extensions/DRM"
+-    "${UPSTREAM_DIR}/extensions/FT8"
+-    "${UPSTREAM_DIR}/extensions/noise_filter"
+-    "${UPSTREAM_DIR}/extensions/DRM/dream"
+-    "${UPSTREAM_DIR}/extensions/DRM/dream/resample"
+ 
+-    "${UPSTREAM_DIR}/pkgs/jsmn"
+-    "${UPSTREAM_DIR}/pkgs/mongoose"
+-    "${UPSTREAM_DIR}/pkgs/sha256"
+-    "${UPSTREAM_DIR}/pkgs/utf8/"
+-)
++# EiBi data ships with this pinned source revision. Generate its header with a
++# native host compiler so cross builds never execute an ARM binary and never
++# fetch mutable schedule data during CMake configuration.
++find_program(WEBSDR_HOST_CXX NAMES c++ g++ REQUIRED)
++set(EIBI_HOST_INCLUDE_DIRS
++    "${UPSTREAM_DIR}" "${UPSTREAM_DIR}/support" "${UPSTREAM_DIR}/init"
++    "${UPSTREAM_DIR}/rx" "${UPSTREAM_DIR}/rx/kiwi" "${UPSTREAM_DIR}/rx/CuteSDR" "${UPSTREAM_DIR}/net"
++    "${UPSTREAM_DIR}/zynq" "${UPSTREAM_DIR}/extensions"
++    "${UPSTREAM_DIR}/extensions/DRM" "${UPSTREAM_DIR}/extensions/DRM/dream"
++    "${UPSTREAM_DIR}/extensions/DRM/dream/datadecoding"
++    "${UPSTREAM_DIR}/extensions/DRM/dream/SDC"
++    "${UPSTREAM_DIR}/pkgs/jsmn" "${UPSTREAM_DIR}/pkgs/sha256"
++    "${UPSTREAM_DIR}/pkgs/utf8")
++set(EIBI_HOST_INCLUDE_ARGS)
++foreach(include_dir IN LISTS EIBI_HOST_INCLUDE_DIRS)
++    list(APPEND EIBI_HOST_INCLUDE_ARGS "-I${include_dir}")
++endforeach()
++execute_process(
++    COMMAND "${WEBSDR_HOST_CXX}" -std=gnu++11 ${EIBI_HOST_INCLUDE_ARGS}
++            "${UPSTREAM_DIR}/pkgs/EiBi/eibi_proc.cpp" -o "${CMAKE_BINARY_DIR}/eibi_proc_host"
++    WORKING_DIRECTORY "${UPSTREAM_DIR}"
++    RESULT_VARIABLE EIBI_COMPILE_RESULT OUTPUT_VARIABLE EIBI_COMPILE_OUT
++    ERROR_VARIABLE EIBI_COMPILE_ERR)
++if(NOT EIBI_COMPILE_RESULT EQUAL 0)
++    message(FATAL_ERROR "Host EiBi generator compile failed: ${EIBI_COMPILE_OUT}${EIBI_COMPILE_ERR}")
++endif()
++execute_process(
++    COMMAND "${CMAKE_BINARY_DIR}/eibi_proc_host" pkgs/EiBi/eibi.in "${CMAKE_BINARY_DIR}/EiBi.h"
++    WORKING_DIRECTORY "${UPSTREAM_DIR}"
++    RESULT_VARIABLE EIBI_GENERATE_RESULT OUTPUT_VARIABLE EIBI_GENERATE_OUT
++    ERROR_VARIABLE EIBI_GENERATE_ERR)
++if(NOT EIBI_GENERATE_RESULT EQUAL 0)
++    message(FATAL_ERROR "Bundled EiBi data generation failed: ${EIBI_GENERATE_OUT}${EIBI_GENERATE_ERR}")
++endif()
+ 
+-add_custom_command(
+-    COMMAND ${PROJECT_BINARY_DIR}/eibi_proc ${PROJECT_BINARY_DIR}/sked-current.csv ${PROJECT_BINARY_DIR}/EiBi.h
+-    WORKING_DIRECTORY ${UPSTREAM_DIR}
+-    OUTPUT ${PROJECT_BINARY_DIR}/EiBi.h
+-    DEPENDS ${PROJECT_BINARY_DIR}/sked-current.csv eibi_proc
+-    COMMENT "Add files into cpp"
+-)
+-add_custom_target(eibi_gen_target DEPENDS ${PROJECT_BINARY_DIR}/EiBi.h)
+-add_dependencies(websdr.bin eibi_gen_target)
+\ No newline at end of file
++install(TARGETS websdr.bin RUNTIME DESTINATION bin)
++install(DIRECTORY "${CMAKE_BINARY_DIR}/config/" DESTINATION "${WEBSDR_CONFIG_DIR}" PATTERN "samples" EXCLUDE)
++install(DIRECTORY "${CMAKE_BINARY_DIR}/config/samples/" DESTINATION "${WEBSDR_SAMPLES_DIR}")
+diff --git a/extensions/FT8/ft8_lib/ft8/message.c b/extensions/FT8/ft8_lib/ft8/message.c
+index 92c9008..ff36ed2 100644
+--- a/extensions/FT8/ft8_lib/ft8/message.c
++++ b/extensions/FT8/ft8_lib/ft8/message.c
+@@ -1,6 +1,8 @@
+ #include "config.h"
+ #include "coroutines.h"
+ 
++extern int ext_send_msg_encoded(int rx_chan, bool debug, const char *dst, const char *cmd, const char *fmt, ...);
++
+ #include "message.h"
+ #include "text.h"
+ #include <stdio.h>

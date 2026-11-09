@@ -24,12 +24,27 @@ class BoardProfile:
         return self.data["storage"]["nand"]
 
     @classmethod
-    def load(cls, path: str | Path) -> "BoardProfile":
+    def load(cls, path: str | Path, *, operation: str = "general") -> "BoardProfile":
         profile_path = Path(path).resolve()
         try:
             data = json.loads(profile_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise ProfileError(f"cannot load profile {profile_path}: {exc}") from exc
+        state = data.get("qualification", {}).get("state", "qualified")
+        if state != "qualified":
+            board_id = data.get("board", {}).get("id", profile_path.stem)
+            forbidden = data.get("qualification", {}).get("do_not_use_for", [])
+            if operation in forbidden:
+                raise ProfileError(
+                    f"board profile {board_id} is {state}; operation {operation!r} is "
+                    "not qualified for this profile"
+                )
+            safe_operations = {"detect", "inspect", "backup", "verify", "report"}
+            if operation not in safe_operations:
+                raise ProfileError(
+                    f"board profile {board_id} is {state}; only read-only discovery, "
+                    "backup packaging and report operations are allowed"
+                )
         profile = cls(profile_path, data)
         profile.validate()
         return profile

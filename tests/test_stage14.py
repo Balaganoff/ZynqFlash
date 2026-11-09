@@ -1,0 +1,89 @@
+import copy
+import io
+import json
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from zynqflash.cli import profile
+from zynqflash.hardware.detect import qualify
+from zynqflash.hardware.ssh import SSH,TransportError
+from zynqflash.engines.nand import check_images,require_ram,FlashError,flash
+from zynqflash.profile import ProfileError
+from zynqflash.manifest import ManifestError
+from zynqflash import firmware,backup
+from test_zynqflash import synthetic_ubi
+
+class Stage14Tests(unittest.TestCase):
+    def setUp(self):
+        self.p=profile('antminer-s9-xc7010-v1.3')
+        g=self.p.nand['geometry']
+        self.info={'compatible':'xlnx,zynq-7000','memtotal_kib':'492200','root_type':'tmpfs','ram_state':'ZYNQFLASH_RAM_READY','mtd':[]}
+        for i,(name,m) in enumerate(self.p.nand['partitions'].items()):
+            self.info['mtd'].append({'name':name,'device':'mtd'+str(i),'offset':m['offset_bytes'],'size':m['size_bytes'],'erasesize':g['eraseblock_bytes'],'writesize':g['page_data_bytes'],'oobsize':g['oob_bytes'],'ecc_strength':4,'ecc_step_size':512,'flags':0 if m['read_only'] else 1024,'ecc_failures':0})
+    def package(self,root):
+        d=Path(root)/'fw';d.mkdir()
+        for name in ['rootfs.ubifs','zImage','system.dtb','boot-image.bin','buildroot.config','uImage']:(d/name).write_bytes(b'input')
+        (d/'rootfs.ubi').write_bytes(synthetic_ubi())
+        firmware.seal(d,self.p,'linux',{})
+        return d
+    def test_measured_geometry_and_memory_reject_wrong_profile(self):
+        qualify(self.p,self.info)
+        with self.assertRaisesRegex(ProfileError,'RAM'):qualify(profile('antminer-s9-xc7010-v1.2'),self.info)
+        for field in ['size','offset','writesize','oobsize','ecc_strength','ecc_failures']:
+            info=copy.deepcopy(self.info);info['mtd'][0][field]+=1
+            with self.subTest(field=field),self.assertRaises(ProfileError):qualify(self.p,info)
+    def test_reference_write_guard_checks_resolved_ip(self):
+        with patch('socket.getaddrinfo',return_value=[(2,1,6,'',('192.168.1.53',0))]):
+            with self.assertRaises(TransportError):SSH('reference-alias').guard_write()
+    def test_package_hash_profile_and_archive_attacks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=self.package(tmp);firmware.verify(d,self.p)
+            with self.assertRaises(ManifestError):firmware.verify(d,profile('antminer-s9-xc7010-v1.2'))
+            (d/'uImage').write_bytes(b'tampered')
+            with self.assertRaises(ManifestError):firmware.verify(d,self.p)
+            f=Path(tmp)/'evil.pkg'
+            with tarfile.open(f,'w') as t:
+                m=tarfile.TarInfo('../escape');m.size=3;t.addfile(m,io.BytesIO(b'bad'))
+            with self.assertRaises(ManifestError):firmware.unpack(f,Path(tmp)/'extract')
+    def test_root_ubi_oversize_and_bad_ec_header_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=self.package(tmp);check_images(self.p,d,{})
+            (d/'rootfs.ubi').write_bytes(b'broken')
+            with self.assertRaises(ValueError):check_images(self.p,d,{})
+    def test_live_ubifs_refused_and_no_command_sent(self):
+        class Fake:
+            def run(self,*a,**k):raise AssertionError('must not mutate')
+        with patch('zynqflash.engines.nand.inspect',return_value={**self.info,'root_type':'ubifs'}):
+            with self.assertRaises(FlashError):require_ram(Fake())
+    def test_wrong_hardware_fails_before_ram_or_backup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d=self.package(tmp);bad={**self.info,'memtotal_kib':'1026248'}
+            with patch('zynqflash.engines.nand.inspect',return_value=bad),patch('zynqflash.engines.nand.enter_ram') as ram,patch('zynqflash.engines.nand.backup.acquire') as acq:
+                with self.assertRaises(ProfileError):flash(object(),self.p,d,apply=True,log=Path(tmp)/'log')
+                ram.assert_not_called();acq.assert_not_called()
+    def test_journal_accepts_backup_path_and_recovery_init_overrides_default(self):
+        import gzip
+        from zynqflash.engines.nand import journal
+        from zynqflash.initramfs import create
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);tree=root/'tree';tree.mkdir()
+            journal(root/'log','backup_verified',path='backup-directory')
+            self.assertEqual(json.loads((root/'log').read_text())['path'],'backup-directory')
+            create(tree,root/'a.gz',{'init':('file',0o755,b'#!/bin/sh\nexec /sbin/init\n')})
+            create(tree,root/'b.gz',{'init':('file',0o755,b'#!/bin/sh\nexec /sbin/init\n')})
+            self.assertEqual((root/'a.gz').read_bytes(),(root/'b.gz').read_bytes())
+            content=gzip.decompress((root/'a.gz').read_bytes())
+            self.assertIn(b'#!/bin/sh\nexec /sbin/init\n',content)
+            self.assertIn(b'dev/console',content)
+
+    def test_oob_strip_is_bounded_and_preserves_main(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/'dump').write_bytes(b'ABCDxxEFGHyy')
+            row={'file':'dump','mtd':{'writesize':4,'oobsize':2,'size':8}}
+            backup.main_area(root,row,root/'main');self.assertEqual((root/'main').read_bytes(),b'ABCDEFGH')
+            backup.main_area(root,row,root/'slice',offset=4,length=3);self.assertEqual((root/'slice').read_bytes(),b'EFG')
+            with self.assertRaises(ManifestError):backup.main_area(root,row,root/'bad',offset=4,length=5)
+
+if __name__=='__main__':unittest.main()

@@ -1,0 +1,21 @@
+{
+  "id": "sdr",
+  "board": "antminer-s9-xc7010-v1.2",
+  "status": "software-test-available",
+  "requires_sd": false,
+  "description": "Original WebSDR in explicit synthetic source mode; no ADC or RF",
+  "services": [
+    "websdr"
+  ],
+  "modules": [],
+  "adc_required": false,
+  "test_source": "synthetic",
+  "transmit_enabled": false,
+  "activation_enabled": true,
+  "reserved_memory": [
+    524288000,
+    2097152
+  ],
+  "fpga_sha256": null,
+  "bundle_sha256": null
+}

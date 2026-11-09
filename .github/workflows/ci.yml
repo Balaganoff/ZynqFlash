@@ -2,7 +2,7 @@ name: ZynqFlash CI
 
 on:
   push:
-    branches: [main, 'release/**']
+    branches: [main, 'release/**', 'feature/**']
   pull_request:
   workflow_dispatch:
 
@@ -24,6 +24,8 @@ jobs:
       - name: Install package
         run: python -m pip install .
       - name: Run offline ZynqFlash tests
-        run: python -m unittest discover -s tests -p 'test_zynqflash.py' -v
+        run: |
+          python -m unittest discover -s tests -p 'test_zynqflash.py' -v
+          python -m unittest discover -s tests -p 'test_stage14.py' -v
       - name: Verify CLI entry point
         run: zynqflash --help

@@ -1,0 +1,340 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -14,6 +14,7 @@
+ option(ZYNQ "Build for Zynq7000 serial based WebSDR" ON)
+ option(RPI "Build for RPI serial based WebSDR" OFF)
+ option(ENABLE_HDFL "Enable HFDL" OFF)
++option(WEBSDR_TEST_SOURCE_AVAILABLE "Include the explicit synthetic SDR test source" ON)
+ 
+ if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+@@ -250,7 +251,7 @@
+     ${ZLIB_LIBRARIES}
+     ${GPS_LIBRARIES}
+     ${FDKAAC_LIBRARIES}
+-    ${UNWIND_LIBRARIES}
++    ${WEBSDR_UNWIND_LIBRARIES}
+     ${CONFIG_LIBRARIES}
+     ${CURL_LIBRARIES}
+ )
+@@ -302,6 +303,13 @@
+ 
+ target_compile_options(websdr.bin PUBLIC ${PLATFORM_FLAGS})
+ target_compile_definitions(websdr.bin PUBLIC _GNU_SOURCE)
++if(WEBSDR_TEST_SOURCE_AVAILABLE)
++    target_compile_definitions(websdr.bin PUBLIC WEBSDR_TEST_SOURCE_AVAILABLE=1)
++endif()
++set(WEBSDR_UNWIND_LIBRARIES ${UNWIND_LIBRARIES})
++if(WEBSDR_TEST_SOURCE_AVAILABLE)
++    set(WEBSDR_UNWIND_LIBRARIES "")
++endif()
+ 
+ # ----------------------- Build FILES embeded
+ file(GLOB_RECURSE FILES_EMBED_JS RELATIVE ${UPSTREAM_DIR}/web
+--- a/extensions/DRM/DRM.cpp
++++ b/extensions/DRM/DRM.cpp
+@@ -5,6 +5,7 @@
+ #include "DRM.h"
+ #include "mem.h"
+ #include "rx_util.h"
++#include "peri.h"
+ 
+ #ifdef DRM
+     #include "DRM_main.h"
+@@ -349,6 +350,12 @@
+ 
+ void DRM_main()
+ {
++#ifdef WEBSDR_TEST_SOURCE_AVAILABLE
++    if (fpga_test_source_enabled()) {
++        printf("DRM extension idle in software-test mode; no DRM input is configured\n");
++        return;
++    }
++#endif
+     drm_t *d;
+     drm_info.drm_chan = DRM_MAX_RX;
+     
+--- a/main.cpp
++++ b/main.cpp
+@@ -186,13 +186,15 @@
+ 
+     //char* reply = read_file_string_reply("/etc/alpine-release");
+     //char *reply = read_file_string_reply("/etc/debian_version");
++    debian_maj = debian_min = 0;
+     char* reply = read_file_string_reply("/etc/issue");
+-    if (reply == NULL) 
+-        panic("debian_version1");
+-    if (sscanf(kstr_sp(reply), "%*s %d.%d", &debian_maj, &debian_min) != 2) 
+-        panic("debian_version2");
+-    kstr_free(reply);
+-    lprintf("Ubuntu Version: %d.%d\n", debian_maj, debian_min);
++    if (reply != NULL) {
++        (void)sscanf(kstr_sp(reply), "%*s %d.%d", &debian_maj, &debian_min);
++        lprintf("Operating system issue: %s\n", kstr_sp(reply));
++        kstr_free(reply);
++    } else {
++        lprintf("Operating system issue file unavailable\n");
++    }
+ 
+ #if defined(USE_ASAN)
+     lprintf("### compiled with USE_ASAN\n");
+--- a/net/services.cpp
++++ b/net/services.cpp
+@@ -776,6 +776,17 @@
+ }
+ 
+ void services_start() {
++#ifdef WEBSDR_TEST_SOURCE_AVAILABLE
++    const char *test_source = getenv("WEBSDR_TEST_SOURCE");
++    if (test_source && strcmp(test_source, "1") == 0) {
++        lprintf("network maintenance services disabled for software test source\n");
++        if (find_local_IPs(0))
++            lprintf("local interface discovery ready for local admin authentication\n");
++        else
++            lprintf("local interface unavailable; local admin authentication remains restricted\n");
++        return;
++    }
++#endif
+     init_curl();
+ 
+     net.serno = serial_number;
+--- a/rx/rx_cmd.cpp
++++ b/rx/rx_cmd.cpp
+@@ -43,6 +43,7 @@
+ 
+ #include "data_pump.h"
+ #include "dx.h"
++#include "peri.h"
+ 
+ #include <string.h>
+ #include <stdio.h>
+@@ -1926,7 +1927,10 @@
+         if (n == 1) {
+             if (conn->mc == NULL) return true; // we've seen this
+             char* status = (char*)cfg_string("status_msg", NULL, CFG_REQUIRED);
+-            send_msg_encoded(conn, "MSG", "status_msg_html", "%s", status);
++            if (fpga_test_source_enabled())
++                send_msg_encoded(conn, "MSG", "status_msg_html", "%s<br><b>SOFTWARE TEST SOURCE: synthetic signal; no ADC or RF input</b>", status);
++            else
++                send_msg_encoded(conn, "MSG", "status_msg_html", "%s", status);
+             cfg_string_free(status);
+             return true;
+         }
+--- a/support/printf.cpp
++++ b/support/printf.cpp
+@@ -48,6 +48,11 @@
+ #pragma clang diagnostic push
+ #pragma clang diagnostic ignored "-Winline-asm"
+ void kiwi_backtrace(const char* id, u4_t printf_type) {
++#ifdef WEBSDR_TEST_SOURCE_AVAILABLE
++    (void)id;
++    (void)printf_type;
++    return;
++#else
+     unw_cursor_t cursor;
+     unw_context_t context;
+     char symbol[256];
+@@ -84,6 +89,7 @@
+                name,
+                static_cast<uintptr_t>(off));
+     }
++#endif
+ }
+ #pragma clang diagnostic pop
+ 
+@@ -98,7 +104,9 @@
+     }
+ 
+     printf("%s\n", buf);
++#ifndef WEBSDR_TEST_SOURCE_AVAILABLE
+     kiwi_backtrace("panic");
++#endif
+     if (coreFile) abort();
+     kiwi_exit(-1);
+ }
+@@ -130,7 +138,9 @@
+     }
+ 
+     printf("%s %s\n", buf, strerror(errno));
++#ifndef WEBSDR_TEST_SOURCE_AVAILABLE
+     kiwi_backtrace("sys_panic");
++#endif
+     kiwi_exit(-1);
+ }
+ 
+--- a/web/kiwi/kiwi.js
++++ b/web/kiwi/kiwi.js
+@@ -719,7 +719,7 @@
+ 			)
+ 		) +
+ 		w3_div('id-time-display-logo-inner',
+-			w3_div('id-time-display-logo-text', 'Powered by'),
++			w3_div('id-time-display-logo-text', 'SOFTWARE TEST SOURCE - NO ADC/RF'),
+ 			'<a href="https://github.com/ha7ilm/openwebrx" target="_blank"><img id="id-time-display-logo" src="gfx/openwebrx-top-logo.png" /></a>'
+ 		);
+ 
+--- a/zynq/peri.cpp
++++ b/zynq/peri.cpp
+@@ -12,6 +12,7 @@
+ 
+ #include <errno.h>
+ #include <fcntl.h>
++#include <math.h>
+ #include <stdio.h>
+ #include <unistd.h>
+ #include <stdlib.h>
+@@ -80,6 +81,15 @@
+ static int sdrdma_fd;//SDRDMA Driver
+ static int sdr_spi_fd;//SPI Driver
+ 
++bool fpga_test_source_enabled() {
++#ifdef WEBSDR_TEST_SOURCE_AVAILABLE
++    const char *mode = getenv("WEBSDR_TEST_SOURCE");
++    return mode && strcmp(mode, "1") == 0;
++#else
++    return false;
++#endif
++}
++
+ static sem_t wf_sem;
+ static std::atomic<int> wf_using[4];
+ static int wf_channels;
+@@ -110,6 +120,14 @@
+ void peri_init() {
+     if (init)
+         return;
++
++    if (fpga_test_source_enabled()) {
++        wf_channels = HW_WF_CHANNELS;
++        sem_init(&wf_sem, 0, wf_channels);
++        init = TRUE;
++        printf("SDR source: SOFTWARE TEST MODE (synthetic IQ; no ADC or RF input)\n");
++        return;
++    }
+ 
+     int int_clk;
+     if (clk.ext_ADC_clk) {
+@@ -154,6 +172,9 @@
+ }
+ 
+ void rf_attn_set(float f) {
++#ifdef WEBSDR_TEST_SOURCE_AVAILABLE
++    if (fpga_test_source_enabled()) return;
++#endif
+     printf("Set AD8370 with %f\n", f);
+     gpio_send_vga_gain_db(f);
+ 
+@@ -166,6 +187,11 @@
+ 
+ void peri_free() {
+     assert(init);
++
++    if (fpga_test_source_enabled()) {
++        init = FALSE;
++        return;
++    }
+ 
+     gpiod_line_release(led_line);
+     gpiod_line_release_bulk(&amp_gpio_lines);
+@@ -225,6 +251,9 @@
+ /// @param rx_chan Starts from 0
+ /// @param i_phase New value of DDS phase accumulator increment
+ void fpga_rxfreq(int rx_chan, uint64_t i_phase) {
++#ifdef WEBSDR_TEST_SOURCE_AVAILABLE
++    if (fpga_test_source_enabled()) return;
++#endif
+ 
+     uint8_t payload_tx[6];
+     uint8_t payload_rx[6];
+@@ -246,6 +275,30 @@
+ /// @param buf - destitation buffer
+ /// @param size - bytes to copy
+ void fpga_read_rx(void* buf, uint32_t size) {
++#ifdef WEBSDR_TEST_SOURCE_AVAILABLE
++    if (fpga_test_source_enabled()) {
++        static uint64_t sample_index;
++        const int channels = HW_SOUND_CHANNELS;
++        const uint32_t frame_bytes = sizeof(int32_t) * 2 * channels;
++        int32_t *samples = (int32_t *)buf;
++        uint32_t frames = frame_bytes ? size / frame_bytes : 0;
++        for (uint32_t n = 0; n < frames; n++, sample_index++) {
++            for (int ch = 0; ch < channels; ch++) {
++                double phase = 2.0 * M_PI * (650.0 + ch * 127.0) * sample_index / 12000.0;
++                samples[n * channels * 2 + ch * 2] = (int32_t)(53687091.0 * cos(phase));
++                samples[n * channels * 2 + ch * 2 + 1] = (int32_t)(53687091.0 * sin(phase));
++            }
++        }
++        // Match the normal DMA source, which blocks until the next frame.
++        // Each generated frame is 200 samples at 12 kHz (16.667 ms).
++        static uint32_t period_remainder;
++        period_remainder += frames * 1000000U;
++        uint32_t sleep_ms = period_remainder / 12000000U;
++        period_remainder -= sleep_ms * 12000000U;
++        if (sleep_ms) TaskSleepMsec(sleep_ms);
++        return;
++    }
++#endif
+     int rc;
+     struct rx_read_op read_op = { (__u32)buf, size }; //address, length
+ 
+@@ -347,6 +400,9 @@
+ /// @param i_phase New value of DDS phase accumulator increment
+ void fpga_set_wf_freq(int wf_chan, uint64_t i_phase) 
+ {
++#ifdef WEBSDR_TEST_SOURCE_AVAILABLE
++    if (fpga_test_source_enabled()) return;
++#endif
+     uint8_t payload_tx[6];
+     uint8_t payload_rx[6];
+ 
+@@ -368,6 +424,9 @@
+ /// @param decimation Decimation factor, 1,2,4....
+ void fpga_set_wf_cic_decim(int wf_chan, int decimation) 
+ {
++#ifdef WEBSDR_TEST_SOURCE_AVAILABLE
++    if (fpga_test_source_enabled()) return;
++#endif
+     uint8_t payload_tx[6];
+     uint8_t payload_rx[6];
+ 
+@@ -387,6 +446,9 @@
+ /// @param wf_chan Channel, starts from 0
+ void fpga_start_waterfall(int wf_chan) 
+ {
++#ifdef WEBSDR_TEST_SOURCE_AVAILABLE
++    if (fpga_test_source_enabled()) return;
++#endif
+     uint8_t payload_tx[6];
+     uint8_t payload_rx[6];
+     memset(payload_tx, 0 , 6);
+@@ -436,6 +498,20 @@
+ 
+ void fpga_read_wf(int wf_chan, void* buf, uint32_t size) 
+ {
++#ifdef WEBSDR_TEST_SOURCE_AVAILABLE
++    if (fpga_test_source_enabled()) {
++        struct test_iq { int16_t i, q; } __attribute__((packed));
++        test_iq *samples = (test_iq *)buf;
++        uint32_t count = size / sizeof(test_iq);
++        for (uint32_t n = 0; n < count; n++) {
++            double phase = 2.0 * M_PI * 41.0 * n / (count ? count : 1);
++            samples[n].i = (int16_t)(6000.0 * cos(phase));
++            samples[n].q = (int16_t)(6000.0 * sin(phase));
++        }
++        TaskSleepMsec(20);
++        return;
++    }
++#endif
+     int rc;
+     struct wf_read_op read_op = { (__u16)wf_chan, (__u32)buf, (__u32)size };
+     while (true) {
+--- a/zynq/peri.h
++++ b/zynq/peri.h
+@@ -30,6 +30,7 @@
+ 
+ 
+ void peri_init();
++bool fpga_test_source_enabled();
+ void peri_free();
+ 
+ void rf_enable_airband(bool enabled);

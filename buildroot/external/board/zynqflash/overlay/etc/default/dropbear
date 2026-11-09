@@ -1,0 +1,2 @@
+# Use public keys supplied by the installer; no embedded device passwords.
+DROPBEAR_ARGS="-s"

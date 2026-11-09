@@ -1,0 +1,177 @@
+{
+  "schema_version": 1,
+  "board": {
+    "id": "antminer-s9-xc7010-v1.3",
+    "model": "Antminer S9 Control Board",
+    "revision": "V1.3",
+    "evidence": "user identification; confirmed over UART by U-Boot Zynq 7z010 and live Device Tree compatible xlnx,zynq-7000"
+  },
+  "qualification": {
+    "state": "qualified",
+    "evidence": "Stage 13 cold NAND boot, ECC-aware slot readback, UBIFS root and SSH verified"
+  },
+  "soc": {
+    "family": "Zynq-7000",
+    "part": "XC7Z010",
+    "evidence": "confirmed by U-Boot CPU banner and live Device Tree"
+  },
+  "memory": {
+    "ddr_bytes": 536870912,
+    "runtime_memtotal_kib_min": 440000,
+    "runtime_memtotal_kib_max": 524288
+  },
+  "boot": {
+    "chain_policy": "preserve validated installed FSBL/FPGA/U-Boot",
+    "nand_boot_tested": true,
+    "kernel_format": "uImage",
+    "kernel_load": 33554432,
+    "dtb_load": 50331648,
+    "memory_bytes": 536870912,
+    "source_report": "reports/STAGE13_NAND_INSTALL_20261109.md"
+  },
+  "storage": {
+    "nand": {
+      "model": "Micron MT29F2G08ABAEAWP",
+      "size_bytes": 268435456,
+      "page_data_bytes": 2048,
+      "oob_bytes": 64,
+      "eraseblock_bytes": 131072,
+      "ecc": {
+        "mode": "on-die",
+        "step_bytes": 512,
+        "strength_bits": 4,
+        "evidence": "guarded RAM DT selection; MTD sysfs; Xilinx Linux 2022.2 Micron driver source; two byte-identical full ECC-enabled main+OOB reads, with 727 then 723 corrected_bits and 0 failures"
+      },
+      "bbt": {
+        "scan_enabled": false,
+        "signatures": [
+          {
+            "pattern": "1tbB",
+            "block": 2046,
+            "oob_offset": 4,
+            "version_offset": 20,
+            "version": 1
+          },
+          {
+            "pattern": "Bbt0",
+            "block": 2047,
+            "oob_offset": 4,
+            "version_offset": 20,
+            "version": 1
+          }
+        ],
+        "physical_bad_marker_ioctl_count": 0,
+        "evidence": "full main+OOB MTD capture plus byte-identical second full read and read-only MEMGETBADBLOCK scan"
+      },
+      "status": "NAND Linux on-die ECC writes and legacy NAND U-Boot reads physically qualified by Stage 13",
+      "backup": "backups/antminer-s9-v1.3/nand/v13-mtd0-main-oob-ecc.bin",
+      "backup_sha256": "a98af619a0d4d623fa42a10c47a43877d83e97b62477477775ac307fd2b64d25",
+      "geometry": {
+        "size_bytes": 268435456,
+        "page_data_bytes": 2048,
+        "oob_bytes": 64,
+        "pages_per_block": 64,
+        "eraseblock_bytes": 131072,
+        "eraseblocks": 2048,
+        "evidence": "guarded Linux MTD mtdinfo; Micron READ_ID; observed on physical V1.3"
+      },
+      "partitions": {
+        "boot-area": {
+          "offset_bytes": 0,
+          "size_bytes": 33554432,
+          "read_only": false
+        },
+        "rootfs-ubi": {
+          "offset_bytes": 33554432,
+          "size_bytes": 150994944,
+          "read_only": false
+        },
+        "upgrade-reserved": {
+          "offset_bytes": 184549376,
+          "size_bytes": 81788928,
+          "read_only": true
+        },
+        "bbt-tail": {
+          "offset_bytes": 266338304,
+          "size_bytes": 2097152,
+          "read_only": true
+        }
+      },
+      "ubi_geometry_observed": {
+        "peb_bytes": 131072,
+        "leb_bytes": 126976,
+        "min_io_bytes": 2048,
+        "vid_header_offset": 2048,
+        "data_offset": 4096
+      },
+      "installation": {
+        "root_partition": "rootfs-ubi",
+        "root_mtd_index": 1,
+        "ubi_volume": "rootfs",
+        "ubi_initial_mib": 130,
+        "max_lebs": 1152,
+        "bbt_policy": "preserve tail; NAND_SKIP_BBTSCAN; ECC-aware main-area writes only",
+        "slots": {
+          "kernel": {
+            "partition": "boot-area",
+            "offset_bytes": 17825792,
+            "capacity_bytes": 8388608,
+            "artifact": "uImage"
+          },
+          "dtb": {
+            "partition": "boot-area",
+            "offset_bytes": 16908288,
+            "capacity_bytes": 131072,
+            "artifact": "system.dtb"
+          }
+        },
+        "boot_chain": {
+          "offset_bytes": 0,
+          "capacity_bytes": 4194304,
+          "write_qualified": false,
+          "reason": "BootROM ECC/OOB replacement and recovery are not physically qualified; preserve existing FSBL/FPGA/U-Boot. Main-only slot engine is not a raw BootROM writer."
+        }
+      }
+    },
+    "sd": {
+      "capacity_bytes": null,
+      "partition_table": null,
+      "filesystems": "SD boot observed; not captured",
+      "status": "used only as boot/reference medium; no full SD image saved or written"
+    }
+  },
+  "identification": {
+    "compatible": [
+      "xlnx,zynq-7000"
+    ],
+    "automatic_pcb_revision": false,
+    "policy": "Explicit profile plus measured RAM, NAND geometry, physical partition offsets and ECC. RAM/layout distinguish tested configurations, not silkscreen."
+  },
+  "flash_policy": {
+    "execution_enabled": true,
+    "raw_nand_allowed_by_default": false,
+    "require_backup": true,
+    "require_ram_root": true,
+    "boot_chain_write_qualified": false
+  },
+  "builder": {
+    "defconfig": "antminer_s9_xc7010_v1_3_{variant}_defconfig",
+    "kernel_source": "Xilinx linux-xlnx 2022.2",
+    "kernel_cache": "build/stage13/partitioned-kernel/zImage",
+    "dtb_cache": "build/stage13/nand-install/nand-system.dtb",
+    "boot_image_cache": "research/stage13-v13-nand-boot-extract/boot-image-main.bin",
+    "boot_image_policy": "optional reference artifact, preserved during normal installation"
+  },
+  "recovery": {
+    "nand_root_boot_tested": true,
+    "sd_removed_cold_boot_tested": true,
+    "fsbl_recovery_sd_or_jtag_tested": false,
+    "steps": [
+      "Use SSH RAM maintenance for a bootable NAND Linux.",
+      "Use known SD boot plus matching RAM installer if NAND root is broken.",
+      "UART U-Boot can load a RAM FIT through SD or TFTP when supported.",
+      "Recover only profile-bounded ECC-aware slots; do not replay ECC-aware OOB dumps as raw NAND.",
+      "BootROM/FSBL replacement recovery is not certified."
+    ]
+  }
+}

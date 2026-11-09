@@ -35,31 +35,13 @@
     "memory_discrepancy": "Linux DT/runtime reports 1 GiB; U-Boot bdinfo/banner reported 512 MiB. Do not treat these as reconciled. SDR DMA reserves 0x1f400000-0x1f5fffff in the tested DT."
   },
   "boot": {
-    "boot_mode_register": {"address": "0xf800025c", "value": "0x00000004", "meaning": "NAND boot, measured in prior UART/U-Boot session"},
-    "chain": ["Zynq BootROM", "FSBL in NAND BOOT image", "PL bitstream in NAND BOOT image", "U-Boot 2022.01", "NAND boot.scr", "UBI/UBIFS kernel+DTB+rootfs"],
-    "uboot_version": "2022.01 (Sep 20 2022)",
-    "environment": {
-      "crc": "invalid in observed environment; U-Boot uses compiled defaults",
-      "primary_offset": "0x00e00000",
-      "redundant_offset": "0x00e40000",
-      "erase_size_bytes": 131072,
-      "evidence": "Recovered from the exact extracted installed U-Boot partition; see reports/STAGE10_BOOT_SCRIPT.md. Do not assume for other U-Boot builds."
-    },
-    "boot_script": {
-      "physical_nand_offset": "0x009c0000",
-      "read_window_bytes": 262144,
-      "page_written_bytes": 2048,
-      "sha256_page": "e57f5f910a9474cb71a4bee378d4c065986526bbf3feca0115a8599b060375d4",
-      "script_crc32": "0x8f4aa3a8",
-      "sha256_boot_scr": "a64fdad192c0b57d595e2f513120fb7ac501930f35011eabb1e3b010157983d0",
-      "status": "one-page U-Boot NAND write/readback and automatic NAND boot were physically verified; not a generic NAND write recipe"
-    },
-    "load_addresses_observed": {
-      "kernel": "0x02000000",
-      "dtb": "0x03000000",
-      "sdr_dma_reserved": "0x1f400000-0x1f5fffff",
-      "warning": "U-Boot's 512 MiB report and Linux's 1 GiB map disagree; select addresses only from the actual bootloader bdinfo/LMB for each session."
-    }
+    "chain_policy": "preserve validated installed FSBL/FPGA/U-Boot",
+    "nand_boot_tested": true,
+    "kernel_format": "zImage",
+    "kernel_load": 33554432,
+    "dtb_load": 50331648,
+    "memory_bytes": 1073741824,
+    "source_report": "reports/STAGE10_BOOT_SCRIPT.md"
   },
   "storage": {
     "nand": {
@@ -76,11 +58,41 @@
         "eraseblocks": 2048
       },
       "partitions": {
-        "boot-area": {"offset_bytes": 0, "size_bytes": 33554432, "physical_blocks": [0, 255], "policy": "preserve; contains boot chain and script"},
-        "ubi": {"offset_bytes": 33554432, "size_bytes": 233963520, "physical_blocks": [256, 2040], "policy": "UBI/UBIFS; current NAND root"},
-        "reserved-tail": {"offset_bytes": 267517952, "size_bytes": 917504, "physical_blocks": [2041, 2047], "policy": "outside MTD partitions; preserve for historical BBT/factory/bad-block semantics"}
+        "boot-area": {
+          "offset_bytes": 0,
+          "size_bytes": 33554432,
+          "physical_blocks": [
+            0,
+            255
+          ],
+          "policy": "preserve; contains boot chain and script"
+        },
+        "ubi": {
+          "offset_bytes": 33554432,
+          "size_bytes": 233963520,
+          "physical_blocks": [
+            256,
+            2040
+          ],
+          "policy": "UBI/UBIFS; current NAND root"
+        },
+        "reserved-tail": {
+          "offset_bytes": 267517952,
+          "size_bytes": 917504,
+          "physical_blocks": [
+            2041,
+            2047
+          ],
+          "policy": "outside MTD partitions; preserve for historical BBT/factory/bad-block semantics"
+        }
       },
-      "ubi_geometry_observed": {"peb_bytes": 131072, "leb_bytes": 126976, "min_io_bytes": 2048, "vid_header_offset": 2048, "data_offset": 4096},
+      "ubi_geometry_observed": {
+        "peb_bytes": 131072,
+        "leb_bytes": 126976,
+        "min_io_bytes": 2048,
+        "vid_header_offset": 2048,
+        "data_offset": 4096
+      },
       "bbt": {
         "physical_history": "Legacy pair at blocks 2041/2044; Linux pair at 2046/2047 observed in 2026-11-04 captures. Ordinary unguarded boot logs previously showed Linux rewriting 2046/2047.",
         "current_truth": "Linux marker scan and historical BBT formats are not a unified authoritative current map; guarded Stage 8 suppresses Linux BBT scan/update."
@@ -90,13 +102,46 @@
         "fsbl": "Micron on-die path is present in pinned 2022.2 source; installed FSBL binary is older, exact source equivalence unproven",
         "uboot": "NAND info reported 1-bit per 2048-byte step; exact page read/write compatibility is operation-specific",
         "linux": "guarded/current NAND DT selects Micron on-die ECC; Linux reports strength 4, step 512",
-        "policy": "Never infer one generic raw/OOB writer. Preserve mode per engine and require explicit profile/geometry/ECC match before any future execution."
+        "policy": "Never infer one generic raw/OOB writer. Preserve mode per engine and require explicit profile/geometry/ECC match before any future execution.",
+        "mode": "on-die",
+        "strength_bits": 4,
+        "step_bytes": 512
       },
       "raw_oob_backups": [
-        {"path": "backups/2026-11-04/nand-full-raw-oob.bin", "size_bytes": 276824064, "sha256": "924ad1a07e7e241713b7b311b887db4151426821b20b7b9d4c2f538f3c0125a0"},
-        {"path": "backups/2026-11-04/nand-full-raw-oob-repeat.bin", "size_bytes": 276824064, "sha256": "973369bc904b238494553f100983e6b548767f434fbf0d00fa34f8cb51a0e1d1"}
+        {
+          "path": "backups/2026-11-04/nand-full-raw-oob.bin",
+          "size_bytes": 276824064,
+          "sha256": "924ad1a07e7e241713b7b311b887db4151426821b20b7b9d4c2f538f3c0125a0"
+        },
+        {
+          "path": "backups/2026-11-04/nand-full-raw-oob-repeat.bin",
+          "size_bytes": 276824064,
+          "sha256": "973369bc904b238494553f100983e6b548767f434fbf0d00fa34f8cb51a0e1d1"
+        }
       ],
-      "backup_caveat": "The two captures differ at 63 bytes and are not a corrected, ECC-aware recovery image. Original captures must remain immutable."
+      "backup_caveat": "The two captures differ at 63 bytes and are not a corrected, ECC-aware recovery image. Original captures must remain immutable.",
+      "installation": {
+        "root_partition": "ubi",
+        "root_mtd_index": 1,
+        "ubi_volume": "rootfs",
+        "ubi_initial_mib": 200,
+        "max_lebs": 1785,
+        "bbt_policy": "preserve tail; NAND_SKIP_BBTSCAN; ECC-aware main-area writes only",
+        "slots": {
+          "boot-script": {
+            "partition": "boot-area",
+            "offset_bytes": 10223616,
+            "capacity_bytes": 262144,
+            "artifact": "boot.scr"
+          }
+        },
+        "boot_chain": {
+          "offset_bytes": 0,
+          "capacity_bytes": 4194304,
+          "write_qualified": false,
+          "reason": "BootROM ECC/OOB replacement and recovery are not physically qualified; preserve existing FSBL/FPGA/U-Boot. Main-only slot engine is not a raw BootROM writer."
+        }
+      }
     },
     "sd": {
       "capacity_bytes": 15997075456,
@@ -106,19 +151,63 @@
     }
   },
   "interfaces": {
-    "uart": {"device_host": "/dev/ttyUSB0", "baud": 115200, "data_bits": 8, "parity": "N", "stop_bits": 1, "tool": "tools/uartctl.py", "exclusive_lock": true},
-    "ethernet": {"linux": "GEM0/macb eth0", "phy_address": 1, "phy_id": "0x03625e62", "link_tested": "1 Gbit/s full duplex", "board_host": "192.168.1.53"},
-    "usb": {"status": "controller/device use varies by DT; not certified as a recovery path"},
-    "jtag": {"status": "connector/controller recovery path not physically tested"},
-    "spi": {"status": "spidev0.0 existed in original Ubuntu; no blanket current-Buildroot use claim"},
-    "i2c": {"status": "PS controllers/pin routing not validated for current profiles"},
+    "uart": {
+      "device_host": "/dev/ttyUSB0",
+      "baud": 115200,
+      "data_bits": 8,
+      "parity": "N",
+      "stop_bits": 1,
+      "tool": "tools/uartctl.py",
+      "exclusive_lock": true
+    },
+    "ethernet": {
+      "linux": "GEM0/macb eth0",
+      "phy_address": 1,
+      "phy_id": "0x03625e62",
+      "link_tested": "1 Gbit/s full duplex",
+      "board_host": "192.168.1.53"
+    },
+    "usb": {
+      "status": "controller/device use varies by DT; not certified as a recovery path"
+    },
+    "jtag": {
+      "status": "connector/controller recovery path not physically tested"
+    },
+    "spi": {
+      "status": "spidev0.0 existed in original Ubuntu; no blanket current-Buildroot use claim"
+    },
+    "i2c": {
+      "status": "PS controllers/pin routing not validated for current profiles"
+    },
     "gpio": {
       "chip": "zynq_gpio, 118 lines, /dev/gpiochip0",
-      "leds": {"D2": {"mio": 15, "offset": 15, "active_low": true}, "D3_red": {"mio": 37, "offset": 37, "active_low": false}, "D3_green": {"mio": 38, "offset": 38, "active_low": false}},
+      "leds": {
+        "D2": {
+          "mio": 15,
+          "offset": 15,
+          "active_low": true
+        },
+        "D3_red": {
+          "mio": 37,
+          "offset": 37,
+          "active_low": false
+        },
+        "D3_green": {
+          "mio": 38,
+          "offset": 38,
+          "active_low": false
+        }
+      },
       "led_evidence": "Stage 11.3 GPIO pulse and simultaneous channel readback, controller startup after reboot, user visual observation documented in reports/STAGE11_3_LED_HARDWARE.md",
       "reserved": "MIO28-MIO36 / EN1-EN9; never generic-toggle"
     },
-    "fpga_leds": {"D5": "BANK35_L7P", "D6": "BANK35_L8P", "D7": "BANK35_L6P", "D8": "BANK35_L9P", "status": "PL pins, not managed by PS GPIO; no bitstream change"}
+    "fpga_leds": {
+      "D5": "BANK35_L7P",
+      "D6": "BANK35_L8P",
+      "D7": "BANK35_L6P",
+      "D8": "BANK35_L9P",
+      "status": "PL pins, not managed by PS GPIO; no bitstream change"
+    }
   },
   "software": {
     "linux": "5.15.36-xilinx-v2022.2, ARMv7 SMP",
@@ -129,31 +218,90 @@
     "sdr": "No ADC/RF stream proved by software test mode. SDRDMA hardware state and RX/TX capability must be treated according to reports/SDRDMA_PHYSICAL_TEST.md."
   },
   "artifact_candidates": {
-    "BOOT.BIN": {"path": "research/initial-audit/extracted/mnt/fat_disk/BOOT.BIN", "size_bytes": 3194200, "sha256": "c7f85167c4e739b59e8b785609f502039469157a6ebebfbc9eb8ace65d2fe9a6", "status": "captured original/hybrid candidate; do not silently substitute as an install image"},
-    "stock-image.ub": {"path": "research/initial-audit/extracted/mnt/fat_disk/image.ub", "size_bytes": 4610392, "sha256": "09a591eeedbbd669dc11d89687d5f0174e941ffb6b2e16c2b48441f838d880f9fc", "status": "captured stock SD FIT; not NAND-tested as an installation image"},
-    "design_1_wrapper.bit": {"path": "research/initial-audit/extracted/mnt/fat_disk/design_1_wrapper.bit", "size_bytes": 2083852, "sha256": "1cec4d4a677a7dbb5ae5f9f0910f1ad3ffcbade8c7370ee6921406a8b37bc78d", "status": "captured historical FPGA image; not automatically deployed"},
-    "stage7-rootfs-ubi": {"path": "images/stage7/buildroot-ubi.img", "size_bytes": 11272192, "sha256": "1aed8bdb6656ac6d8c5c3119c1d5746e55b57c3b155f6626872e4708ba99804b", "status": "initial rootfs UBI image; current NAND root has since been updated; not a current full backup"},
-    "stage10-boot-page": {"path": "build/stage10/boot-script/boot.scr.page", "size_bytes": 2048, "sha256": "e57f5f910a9474cb71a4bee378d4c065986526bbf3feca0115a8599b060375d4", "status": "page used by verified Stage 10 boot script installation"},
-    "stage9-kernel": {"path": "build/stage9/zImage-mtd1-write-guarded", "size_bytes": 4787808, "sha256": "27b6562543ab9f49172a4af651628db8112b224d9c6210dd76ffc0b4621feaa6", "status": "guarded kernel candidate; verify exact current board file before packaging"},
-    "stage9-dtb": {"path": "build/stage9/fit/system.dtb", "size_bytes": 15223, "sha256": "dcc5fc80cab2b0c199f5223bfb31759bcc17389029e280919608b491dda79464", "status": "DTB from tested kernel build"}
+    "BOOT.BIN": {
+      "path": "research/initial-audit/extracted/mnt/fat_disk/BOOT.BIN",
+      "size_bytes": 3194200,
+      "sha256": "c7f85167c4e739b59e8b785609f502039469157a6ebebfbc9eb8ace65d2fe9a6",
+      "status": "captured original/hybrid candidate; do not silently substitute as an install image"
+    },
+    "stock-image.ub": {
+      "path": "research/initial-audit/extracted/mnt/fat_disk/image.ub",
+      "size_bytes": 4610392,
+      "sha256": "09a591eeedbbd669dc11d89687d5f0174e941ffb6b2e16c2b48441f838d880f9fc",
+      "status": "captured stock SD FIT; not NAND-tested as an installation image"
+    },
+    "design_1_wrapper.bit": {
+      "path": "research/initial-audit/extracted/mnt/fat_disk/design_1_wrapper.bit",
+      "size_bytes": 2083852,
+      "sha256": "1cec4d4a677a7dbb5ae5f9f0910f1ad3ffcbade8c7370ee6921406a8b37bc78d",
+      "status": "captured historical FPGA image; not automatically deployed"
+    },
+    "stage7-rootfs-ubi": {
+      "path": "images/stage7/buildroot-ubi.img",
+      "size_bytes": 11272192,
+      "sha256": "1aed8bdb6656ac6d8c5c3119c1d5746e55b57c3b155f6626872e4708ba99804b",
+      "status": "initial rootfs UBI image; current NAND root has since been updated; not a current full backup"
+    },
+    "stage10-boot-page": {
+      "path": "build/stage10/boot-script/boot.scr.page",
+      "size_bytes": 2048,
+      "sha256": "e57f5f910a9474cb71a4bee378d4c065986526bbf3feca0115a8599b060375d4",
+      "status": "page used by verified Stage 10 boot script installation"
+    },
+    "stage9-kernel": {
+      "path": "build/stage9/zImage-mtd1-write-guarded",
+      "size_bytes": 4787808,
+      "sha256": "27b6562543ab9f49172a4af651628db8112b224d9c6210dd76ffc0b4621feaa6",
+      "status": "guarded kernel candidate; verify exact current board file before packaging"
+    },
+    "stage9-dtb": {
+      "path": "build/stage9/fit/system.dtb",
+      "size_bytes": 15223,
+      "sha256": "dcc5fc80cab2b0c199f5223bfb31759bcc17389029e280919608b491dda79464",
+      "status": "DTB from tested kernel build"
+    }
   },
   "flash_policy": {
-    "execution_enabled": false,
-    "reason": "This ZynqFlash release is development/documentation-only; command flash produces a validated dry-run plan and cannot write any device.",
-    "preserve": ["mtd0 boot-area", "tail blocks 2041-2047", "all original backups"],
-    "raw_nand_allowed_by_default": false
+    "execution_enabled": true,
+    "raw_nand_allowed_by_default": false,
+    "require_backup": true,
+    "require_ram_root": true,
+    "boot_chain_write_qualified": false
   },
   "recovery": {
-    "uart_prompt": "Zynq> (U-Boot 2022.01) via 115200 8N1; use exclusive tools/uartctl.py",
     "nand_root_boot_tested": true,
     "sd_removed_cold_boot_tested": true,
     "fsbl_recovery_sd_or_jtag_tested": false,
     "steps": [
-      "Keep strict SSH host checking; verify key fingerprint before SSH.",
-      "Open UART exclusively and capture bounded boot log; interrupt only at a known U-Boot autoboot prompt.",
-      "Use reports/STAGE10_BOOT_SCRIPT.md and reports/RECOVERY_FINAL.md for the exact manually verified NAND-root boot flow.",
-      "Do not run saveenv, erase, nand write, ubiformat, or change boot straps from the ZynqFlash recovery outline.",
-      "If U-Boot/FSBL is unavailable, SD Boot/JTAG recovery is not yet certified; stop and use a separately validated recovery fixture."
+      "Use SSH RAM maintenance for a bootable NAND Linux.",
+      "Use known SD boot plus matching RAM installer if NAND root is broken.",
+      "UART U-Boot can load a RAM FIT through SD or TFTP when supported.",
+      "Recover only profile-bounded ECC-aware slots; do not replay ECC-aware OOB dumps as raw NAND.",
+      "BootROM/FSBL replacement recovery is not certified."
     ]
+  },
+  "qualification": {
+    "state": "qualified",
+    "evidence": "Stage 10/11 autonomous NAND reference; installer not physically tested on V1.2"
+  },
+  "memory": {
+    "ddr_bytes": 1073741824,
+    "runtime_memtotal_kib_min": 900000,
+    "runtime_memtotal_kib_max": 1048576
+  },
+  "identification": {
+    "compatible": [
+      "xlnx,zynq-7000"
+    ],
+    "automatic_pcb_revision": false,
+    "policy": "Explicit profile plus measured RAM, NAND geometry, physical partition offsets and ECC. RAM/layout distinguish tested configurations, not silkscreen."
+  },
+  "builder": {
+    "defconfig": "antminer_s9_xc7010_v1_2_{variant}_defconfig",
+    "kernel_source": "Xilinx linux-xlnx 2022.2",
+    "kernel_cache": "build/stage13/partitioned-kernel/zImage",
+    "dtb_cache": "build/stage9/fit/system.dtb",
+    "boot_image_cache": "build/stage5/boot-extract/boot-image-main.bin",
+    "boot_image_policy": "optional reference artifact, preserved during normal installation"
   }
 }

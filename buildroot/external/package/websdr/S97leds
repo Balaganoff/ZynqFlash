@@ -1,0 +1,43 @@
+#!/bin/sh
+
+CTL=/opt/websdr/bin/led-controller
+PID_FILE=/run/led-controller.pid
+LOG=/tmp/led-controller.log
+
+event() {
+	[ -x "$CTL" ] && "$CTL" event "$1" >/dev/null 2>&1 || true
+}
+
+case "$1" in
+	start)
+		[ -x "$CTL" ] || exit 0
+		if [ -s "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then exit 0; fi
+		mkdir -p /run /opt/websdr/bin
+		"$CTL" daemon >>"$LOG" 2>&1 &
+		echo $! >"$PID_FILE"
+		tries=0
+		while [ "$tries" -lt 20 ]; do
+			if "$CTL" event system_ready >/dev/null 2>&1; then exit 0; fi
+			kill -0 "$(cat "$PID_FILE")" 2>/dev/null || exit 1
+			tries=$((tries + 1)); sleep 0.1
+		done
+		exit 1
+		;;
+	stop)
+		event off
+		if [ -s "$PID_FILE" ]; then
+			kill -TERM "$(cat "$PID_FILE")" 2>/dev/null || true
+			sleep 1
+		fi
+		rm -f "$PID_FILE"
+		;;
+	restart)
+		"$0" stop
+		"$0" start
+		;;
+	disable) event disable ;;
+	enable) event enable ;;
+	*) echo "Usage: $0 {start|stop|restart|disable|enable}" >&2; exit 1 ;;
+esac
+
+exit 0

@@ -10,6 +10,7 @@ import zlib
 from pathlib import Path
 
 from zynqflash.engines.plan import FlashPlanError, make_flash_plan
+from zynqflash.hardware.uart import UartConsole, UartError, validate_readonly_command
 from zynqflash.manifest import ManifestError, create_package, verify_backup, verify_package
 from zynqflash.profile import BoardProfile, ProfileError
 from zynqflash.simulators import FakeUart, parse_uboot_identity
@@ -40,6 +41,22 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(g["eraseblock_bytes"] * g["eraseblocks"], g["size_bytes"])
         self.assertEqual(p.nand["partitions"]["ubi"]["offset_bytes"], 32 * 1024 * 1024)
 
+    def test_v13_is_qualified_from_stage13_physical_evidence(self):
+        candidate = ROOT / "profiles/antminer-s9-xc7010-v1.3.json"
+        for operation in ("general", "package", "flash", "recover", "build"):
+            p = BoardProfile.load(candidate, operation=operation)
+            self.assertEqual(p.data["qualification"]["state"], "qualified")
+            self.assertTrue(p.data["flash_policy"]["execution_enabled"])
+
+    def test_v13_packaged_profile_matches_verified_hardware_profile(self):
+        candidate = ROOT / "profiles/antminer-s9-xc7010-v1.3.json"
+        packaged = ROOT / "zynqflash/data/antminer-s9-xc7010-v1.3.json"
+        self.assertEqual(json.loads(candidate.read_text()), json.loads(packaged.read_text()))
+        profile = BoardProfile.load(packaged)
+        self.assertEqual(profile.data["memory"]["ddr_bytes"], 512 * 1024 * 1024)
+        self.assertEqual(profile.nand["geometry"]["eraseblocks"], 2048)
+        self.assertEqual(profile.nand["installation"]["root_partition"], "rootfs-ubi")
+
     def test_rejects_partition_overlap_or_misalignment(self):
         data = json.loads(PROFILE_PATH.read_text())
         data["storage"]["nand"]["partitions"]["ubi"]["offset_bytes"] += 1
@@ -60,6 +77,43 @@ class SimulatorTests(unittest.TestCase):
         self.assertEqual(uart.write(b"version\r"), 8)
         self.assertEqual(bytes(uart.tx), b"version\r")
         uart.close()
+
+
+class UartPolicyTests(unittest.TestCase):
+    def test_readonly_uboot_allowlist_rejects_mutations(self):
+        self.assertEqual(validate_readonly_command("version"), "version")
+        self.assertEqual(validate_readonly_command("printenv bootcmd boot_targets"),
+                         "printenv bootcmd boot_targets")
+        for command in ("saveenv", "nand erase.chip", "nand write 0 0 0x1000",
+                        "printenv", "version; reset", "mmc write 0 0 1"):
+            with self.subTest(command=command), self.assertRaises(UartError):
+                validate_readonly_command(command)
+
+    def test_no_uboot_command_sent_without_verified_prompt(self):
+        class SerialStub:
+            def __init__(self): self.tx = bytearray()
+            def write(self, data): self.tx.extend(data)
+            def flush(self): pass
+        console = UartConsole("/dev/null")
+        console._serial = SerialStub()
+        with self.assertRaisesRegex(UartError, "no verified U-Boot prompt"):
+            console.command("version")
+        self.assertEqual(console._serial.tx, b"")
+
+    def test_prompt_unlocks_only_allowlisted_readonly_query(self):
+        class SerialStub:
+            def __init__(self):
+                self.tx = []
+                self.rx = [b"U-Boot 2022.01\r\nZynq> ", b"U-Boot 2022.01\r\nZynq> "]
+            def write(self, data): self.tx.append(data)
+            def flush(self): pass
+            def read(self, size): return self.rx.pop(0) if self.rx else b""
+        console = UartConsole("/dev/null", timeout=0.1)
+        serial_stub = SerialStub()
+        console._serial = serial_stub
+        result = console.audit(("version",))
+        self.assertEqual(serial_stub.tx, [b"\r", b"version\r"])
+        self.assertIn("version", result)
 
 
 class PackageTests(unittest.TestCase):
