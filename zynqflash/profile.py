@@ -75,5 +75,34 @@ class BoardProfile:
             if left["offset_bytes"] + left["size_bytes"] > right["offset_bytes"]:
                 raise ProfileError(f"NAND partitions overlap: {left_name}, {right_name}")
 
+        install = self.nand.get("installation")
+        if install:
+            parts = self.nand["partitions"]
+            if install["root_partition"] not in parts:
+                raise ProfileError("missing installation root partition")
+            chain = install["boot_chain"]
+            chain_start, chain_end = chain["offset_bytes"], chain["offset_bytes"] + chain["capacity_bytes"]
+            if chain_start < 0 or chain_end > g["size_bytes"]:
+                raise ProfileError("boot chain range outside NAND")
+            ranges = []
+            for name, slot in install["slots"].items():
+                if slot["partition"] not in parts:
+                    raise ProfileError("slot refers to missing partition: " + name)
+                parent = parts[slot["partition"]]
+                start, size = slot["offset_bytes"], slot["capacity_bytes"]
+                end = start + size
+                if size <= 0 or start % g["eraseblock_bytes"] or size % g["eraseblock_bytes"]:
+                    raise ProfileError("slot is not eraseblock-aligned: " + name)
+                if start < parent["offset_bytes"] or end > parent["offset_bytes"] + parent["size_bytes"]:
+                    raise ProfileError("slot outside parent partition: " + name)
+                if start < chain_end and end > chain_start:
+                    raise ProfileError("slot overlaps preserved boot chain: " + name)
+                if slot["partition"] == install["root_partition"]:
+                    raise ProfileError("raw slot overlaps UBI-managed root: " + name)
+                ranges.append((start, end, name))
+            for left, right in zip(sorted(ranges), sorted(ranges)[1:]):
+                if left[1] > right[0]:
+                    raise ProfileError("installation slots overlap")
+
     def as_dict(self) -> dict[str, Any]:
         return self.data

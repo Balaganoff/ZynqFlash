@@ -164,6 +164,11 @@ def restore(ssh,profile,directory,*,log=None,audit_tool=None):
         old=row['mtd'];new=measured.get(old['name'])
         if not new or new['offset']!=old['offset'] or new['size']!=old['size']:raise FlashError('recovery physical layout changed')
         if saved['bad_block_maps'][old['device']]['bad_blocks']!=[]:raise FlashError('automatic recovery with bad-block relocation is unqualified; use RAM recovery investigation')
+    if not measured[install['root_partition']]['flags'] & 0x400:raise FlashError('recovery root is read-only')
+    for slot in install['slots'].values():
+        parent=measured.get(slot['partition'])
+        if parent is None:raise FlashError('recovery slot has no measured MTD')
+        if not slot.get('preserve_existing') and not parent['flags'] & 0x400:raise FlashError('recovery slot is read-only')
     if audit_tool:
         ssh.upload(audit_tool,'/run/zynqflash-badblocks')
         ssh.run('chmod 700 /run/zynqflash-badblocks',mutate=True)

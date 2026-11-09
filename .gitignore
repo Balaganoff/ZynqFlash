@@ -17,3 +17,5 @@ __pycache__/
 **/*host_key*
 /dist/
 /.venv/
+
+/configs/

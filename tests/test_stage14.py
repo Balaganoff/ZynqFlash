@@ -100,6 +100,31 @@ class Stage14Tests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,'accept'):websocket('127.0.0.1',port,'/test')
                 t.join(2);self.assertFalse(t.is_alive())
 
+    def test_verify_diagnostic_checks_stopped_app_without_http_probe(self):
+        import contextlib
+        from zynqflash.cli import main
+        info={**self.info,'root_type':'ubifs'}
+        class FakeSSH:
+            def run(self,script,**kwargs):
+                if kwargs.get('mutate'):raise AssertionError('verify must be read-only')
+                if 'installation.json' in script:return json.dumps({'profile':'antminer-s9-xc7010-v1.3','variant':'sdr'})
+                if 'active-profile' in script:return 'diagnostic\n'
+                return ''
+        out=io.StringIO()
+        with patch('zynqflash.cli.connect',return_value=FakeSSH()),patch('zynqflash.cli.inspect',return_value=info),patch('zynqflash.verification.web_services') as web,contextlib.redirect_stdout(out):
+            self.assertEqual(main(['verify','--target','example.invalid','--profile',self.p.board_id]),0)
+            web.assert_not_called()
+        self.assertTrue(json.loads(out.getvalue())['diagnostic_websdr_stopped'])
+
+    def test_profile_rejects_boot_chain_or_out_of_bounds_recovery_slot(self):
+        from zynqflash.profile import BoardProfile
+        for offset in [0,0x10000000]:
+            with self.subTest(offset=offset),tempfile.TemporaryDirectory() as tmp:
+                data=copy.deepcopy(self.p.data)
+                data['storage']['nand']['installation']['slots']['kernel']['offset_bytes']=offset
+                p=Path(tmp)/'profile.json';p.write_text(json.dumps(data))
+                with self.assertRaises(ProfileError):BoardProfile.load(p)
+
     def test_oob_strip_is_bounded_and_preserves_main(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);(root/'dump').write_bytes(b'ABCDxxEFGHyy')

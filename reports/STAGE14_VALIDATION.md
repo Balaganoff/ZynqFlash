@@ -1,68 +1,73 @@
-# Stage 14 implementation and hardware validation
+# Stage 14 hardware validation — 2026-11-09
 
-Working release: 0.3.0.dev0. Final 0.3.0 tag is withheld until the required
-Linux and SDR installation/cold-boot sequence has completed.
+ZynqFlash 0.3.0.dev0 has physically installed both Linux and SDR Receiver on
+experimental V1.3. Linux cold boot without SD passed. SDR installation, NAND
+reboots, HTTP/WebSocket, saved configuration and real SSH snapshot recovery
+passed. **The final SDR cold power cycle without SD is still pending.**
+Do not mark Stage 14 complete, change to stable 0.3.0 or create its release yet.
 
-## Verified
+## Physical sequence and results
 
-- V1.3 Stage 13 cold NAND boot, without SD, is the baseline.
-- BusyBox PID 1 re-exec into RAM, strict SSH reconnection, old UBIFS unmount
-  and UBI detach were physically tested. Initial nested /tmp/var issues were
-  diagnosed and fixed. The corrected automatic transition remains to be
-  exercised in the Linux-to-SDR transaction.
-- The new backup engine acquired all four exposed MTDs, including OOB, physical
-  ioctl bad-block maps and checksummed manifests. All 256 MiB are covered on
-  V1.3; backups are local-only under backups/stage14/.
-- Linux package was physically installed by the new flash command. Kernel/DTB
-  ECC-aware readback and pre-mount logical UBIFS readback hashes matched.
-- Linux automatically rebooted from NAND with SD absent. Root was ubi0:rootfs,
-  SSH worked, no eRadioSDR binary/service existed, and runtime installation
-  metadata reported variant linux.
-- A V1.2 Linux package was submitted with --apply against V1.3. Measured RAM
-  mismatch stopped the command with exit 2, before backup or any write.
-- Eight new offline tests plus the legacy suite passed locally. The published
-  feature branch passed GitHub Actions on Python 3.10 and 3.12:
-  https://github.com/Balaganoff/ZynqFlash/actions/runs/42679919467
-- Initial Stage 14 source snapshot is published privately on
-  feature/stage14-zynqflash-0.3, commit bf90845b4b60bb3b8933a21ccf0e02c2c70c1039.
+| Test | Result | Local evidence |
+| --- | --- | --- |
+| Complete V1.3 ECC-aware main+OOB backup, physical bad-block map, SHA256 | passed; all 256 MiB exposed, zero bad markers | backups/stage14/pre-linux-retry and subsequent transaction backups |
+| Linux NAND root/kernel/DTB installation through new flash engine | passed; slot and logical UBIFS readback | logs/stage14-linux-flash.jsonl |
+| Linux automatic NAND reboot, no SD | passed; SSH, no SDR binary | logs/stage14-linux-nand-boot.bin, linux-runtime.json |
+| Linux cold power cycle, no SD | passed; FSBL NAND, BOOT_MODE=4, UBIFS /, no mmcblk | logs/stage14-linux-cold-boot.bin, linux-cold-runtime.json |
+| Linux saved user configuration after cold boot | passed | logs/stage14-linux-cold-persistence.txt |
+| Apply V1.2 package to V1.3 | refused on measured RAM, before backup/write | logs/stage14-wrong-profile.txt |
+| Automatic BusyBox PID 1 re-exec into RAM, unmount old UBIFS, detach UBI | passed for Linux→SDR and SDR→recovery | UART trace and transaction backups marked consistent |
+| SDR installation through flash engine | passed; kernel, DTB, UBIFS readback hashes match | logs/stage14-sdr-flash.jsonl |
+| SDR automatic NAND boot and SSH | passed without SD | logs/stage14-sdr-install-boot.bin, sdr-runtime.json |
+| HTTP / and /admin | 200 | runtime verification JSON |
+| SND, waterfall W/F and admin WebSocket | 101 with verified RFC 6455 accept | runtime verification JSON |
+| Save receiver name through original admin WebSocket save_cfg protocol | passed; retained across a proven reboot; original name restored through same API | logs/stage14-sdr-reboot-persistence.json, admin-config-restore.txt |
+| Diagnostic/SDR selection | Diagnostic stops app but keeps SSH; SDR restores HTTP/WebSocket | logs/stage14-sdr-profiles.json |
+| Runtime verify under Diagnostic | succeeds and checks app stopped, without requiring intentionally stopped HTTP | logs/stage14-final-diagnostic-verify.json |
+| Real recovery from checked Linux snapshot | full ECC-aware root and boot slots read back correctly; Linux NAND boot, SSH, user probe passed | logs/stage14-recover-linux.jsonl, recovered-linux-runtime.json |
+| Reinstall SDR after recovery | passed; final SDR system running | logs/stage14-sdr-final-flash.jsonl, sdr-final-runtime.json |
+| Preserve original boot chain/environment and BBT | exact ECC-aware main+OOB comparison passed after all operations | logs/stage14-final-preserved-regions.json |
+| Final SDR cold power cycle without SD | pending owner return | not yet claimed |
 
-## Current physical state
+The protected prefix [0,0x01020000) and entire tail [0x0fe00000,0x10000000)
+matched Stage 13 captures including OOB. These are ECC-aware read semantics,
+not a claim about uncorrected raw chip-state equality. FSBL, FPGA partition,
+U-Boot, environment and BBT were not rewritten by this installer/recovery test.
+All four MTD ECC-failure counters were zero at final health inspection.
+UBI reported zero bad/corrupted PEBs and 40 reserved bad-PEB-handling blocks.
 
-The owner was asked to cold-cycle V1.3 with SD still absent. Linux was sent
-clean sync/poweroff; UART capture is waiting in
-logs/stage14-linux-cold-boot.bin. No cold-boot trace has arrived yet.
-The SDR firmware package has been built and checked; its NAND installation is
-pending the sequential Linux cold-boot test. No claim of completed Stage 14
-or an SDR cold boot is made.
+## Current board state
 
-## Remaining validation
+V1.3 is left **running SDR** at 192.168.1.55, HTTP 8073, active profile sdr.
+It is not powered off. SSH and UART work. SOFTWARE TEST SOURCE is active
+(WEBSDR_TEST_SOURCE=1); ADC/RF reception remains unverified. The original
+receiver name was restored after the WebSocket persistence test. The generic
+Linux user probe survived conversion, recovery and return to SDR.
+The owner is away; do not interrupt service merely to wait for a cold test.
+At return, start/confirm UART recording, physically cold-cycle with SD absent,
+then check NAND trace, BOOT_MODE, SSH, variant, HTTP/WebSocket and persistence.
 
-1. Capture Linux cold NAND boot and strict SSH, including the persisted probe.
-2. Automatically transition Linux to RAM and install SDR through ZynqFlash.
-3. Prove SDR NAND boot, SSH, HTTP main/admin, WebSocket, persisted configuration,
-   reboot and cold boot.
-4. Send final fixes/reports to private GitHub and verify final commit CI.
-5. Create 0.3.0 only when the required physical tests pass.
+## Software and publication
 
-## Explicit limits
+All four V1.2/V1.3 Linux/SDR packages built and passed manifest verification.
+The build matrix distinguishes freshly built artifacts from exact packages
+physically flashed. User data, snapshots, NAND/SD dumps, keys and firmware
+binaries remain local and are excluded from source publication.
 
-V1.2 is read-only throughout this stage. Its profile/build support is software
-implemented, not a claim of Stage 14 physical writing on that reference.
-Factory NAND boot chain is preserved and checked against package reference;
-BootROM/FSBL/U-Boot replacement and full erased-bootloader recovery are not
-qualified. SD staging and UART RAM-boot code are implemented, but their newly
-built recovery FIT has not been physically qualified. Bad-block relocation
-recovery is refused; zero-map snapshot recovery uses ECC-aware main bytes and
-skips all-FF pages. ADC/RF remains unverified; SDR uses SOFTWARE TEST SOURCE.
+Source is published privately on feature/stage14-zynqflash-0.3. Python 3.10
+and 3.12 CI passed on published source; final fixes use the same matrix.
+Local regression suites now contain 16 legacy and 11 Stage 14 tests.
+The manual admin persistence probe is tools/test_stage14_admin_persistence.py;
+its full configuration snapshot is private, ignored and never included here.
+Stable publication is gated by reports/STAGE14_RELEASE_GATE.json and passing
+main CI. Both the complete flag and SDR cold flag remain false.
 
-Further independent work while the physical cold-cycle step was pending:
+## Explicit qualification limits
 
-- Replaced the argument-only menu with guided target/profile/package/config
-  prompts, flash plan preview, recovery selection and log viewing.
-- Added exact installed boot-image compatibility checking before mutation and
-  preservation checking for V1.2's verified read-only bootstrap page.
-- Rechecked ECC failure counters after full backup acquisition.
-- Added source-build kernel module caching and installed workspace discovery.
-- Local regression suites: 16 legacy tests and 8 Stage 14 tests passed.
-- Read-only inspection of V1.2 was attempted but returned no route to host;
-  no command executed on that reference.
+V1.2 was never modified. A read-only SSH inspection attempt returned no route
+to host. Its profile/build support is implemented, but Stage 14 writes and
+recovery are physically tested only on V1.3. The tested recovery is SSH RAM
+snapshot restoration with an unchanged zero-bad-block map; it is not full
+BootROM/FSBL/U-Boot replacement recovery. Newly generated SD/UART RAM recovery
+FITs and bad-block relocation recovery are not physically qualified. LED
+service runs; V1.3 visual LED mapping and real RF/ADC are not claimed.

@@ -94,8 +94,15 @@ def execute(a):
         if data['root_type']!='ubifs':raise ValueError('runtime root is not NAND UBIFS')
         if data['installation']['profile']!=pr.board_id:raise ValueError('runtime installation profile mismatch')
         if data['installation']['variant']=='sdr':
-            from .verification import web_services
-            data['web']=web_services(s.host,a.http_port)
+            role=s.run('if [ -s /etc/websdr/active-profile ]; then cat /etc/websdr/active-profile; else echo sdr; fi').strip()
+            data['active_profile']=role
+            if role=='diagnostic':
+                s.run('for f in /proc/[0-9]*/comm; do IFS= read -r n < "$f" 2>/dev/null || continue; [ "$n" != websdr.bin ] || exit 1; done')
+                data['diagnostic_websdr_stopped']=True
+            elif role=='sdr':
+                from .verification import web_services
+                data['web']=web_services(s.host,a.http_port)
+            else:raise ValueError('unknown active SDR profile: '+role)
         elif data['installation']['variant']=='linux':
             s.run('test ! -e /usr/bin/websdr.bin')
             data['linux_no_sdr_binary']=True

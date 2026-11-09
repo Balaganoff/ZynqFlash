@@ -148,3 +148,20 @@ CLI returns nonzero on failed checks. A failure never prints a successful flash.
 V1.2 installer support is implemented but physical Stage 14 write testing is
 restricted to V1.3. RF/ADC, generic bootloader replacement, bad-block relocation
 recovery and other board profiles remain explicitly unverified.
+
+## Physical configuration persistence probe
+
+`tools/test_stage14_admin_persistence.py --target IP --known-hosts FILE` uses
+the original admin WebSocket save protocol, stores a private pre-test snapshot
+under ignored backups/, and changes only the receiver name. Add `--restore`
+with the same target/snapshot to restore it. The helper prompts privately for
+an admin password only if the server requires one. It refuses the protected
+reference. Run it after SDR web services are ready, then reboot and compare
+the persisted receiver setting. Snapshots are not reports or release artifacts.
+`verify --target` recognizes Diagnostic and checks that WebSDR is stopped;
+HTTP/WebSocket health is checked when the active role is SDR.
+
+V1.2 fresh builds also require the exact qualified bootstrap page at the
+profile's boot-script artifact_source path, in addition to its local BootGen
+reference. A newly generated script with another header timestamp is not silently
+substituted for a matched, preserved NAND bootstrap page.

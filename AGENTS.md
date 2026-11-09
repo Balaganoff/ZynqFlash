@@ -30,15 +30,17 @@ secrets, user-data dumps, or NAND/SD backups. Target release 0.3.0 only after
 physical Linux and SDR install/boot verification; verify CI Python 3.10/3.12.
 Record meaningful implementation and hardware milestones in project and Git.
 
-Stage 14 progress (2026-11-09): the new ZynqFlash flash command physically
-installed Linux on V1.3; kernel/DTB and logical UBIFS readback passed, NAND
-warm boot and SSH passed without SD, and WebSDR is absent from Linux. A V1.2
-package against V1.3 was rejected before any write. Complete V1.3 ECC-aware
-main+OOB backups are under backups/stage14/. V1.3 was sent clean poweroff for
-the owner's required Linux cold cycle. UART capture is waiting; no cold Linux
-trace has arrived yet. Do not claim Stage 14 complete or tag 0.3.0: Linux cold
-boot, automatic Linux-to-SDR RAM transition, SDR install and its network/
-persistence/reboot/cold tests remain. SDR package is built locally under
-build/stage14/v13-sdr/. Source is published on private GitHub branch
-feature/stage14-zynqflash-0.3; first Python 3.10/3.12 CI passed. See
-reports/STAGE14_VALIDATION.md for evidence and pending tests.
+Stage 14 progress (2026-11-09): Linux flash/readback and cold NAND boot without
+SD passed. Automatic Linux→RAM→SDR installation, SDR NAND reboots, SSH,
+HTTP main/admin, SND/WF/admin WebSocket, admin settings surviving reboot,
+Diagnostic/SDR switching and real SSH snapshot recovery back to Linux all
+passed. SDR was then installed again and is LEFT RUNNING at .55:8073, profile
+sdr, SOFTWARE TEST SOURCE, original receiver name restored, user probe retained.
+Protected boot/environment prefix and full BBT tail match original ECC-aware
+main+OOB captures exactly. ECC failures are zero. V1.2 was not modified.
+Only final SDR cold power cycle without SD remains for physical acceptance;
+the owner is away. Keep SDR running until return. Before that cold test,
+confirm UART capture by serial. Do not tag stable 0.3.0 until the cold trace and
+runtime pass. reports/STAGE14_RELEASE_GATE.json complete and sdr_cold_without_sd
+must stay false until then. Private feature/stage14-zynqflash-0.3 is published;
+CI targets Python 3.10/3.12. See reports/STAGE14_VALIDATION.md for evidence.
