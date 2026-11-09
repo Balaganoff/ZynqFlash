@@ -50,6 +50,7 @@ def parser():
             c.add_argument('--raw',action='store_true');c.add_argument('--sd',help='explicit inspected /dev/mmcblkN');c.add_argument('--audit-tool')
         if command in {'build','customize'}:
             c.add_argument('--variant',choices=['linux','sdr'],default='linux');c.add_argument('--config');c.add_argument('--from-source',action='store_true');c.add_argument('--authorized-key');c.add_argument('--menuconfig',action='store_true')
+        if command=='verify':c.add_argument('--http-port',type=int,default=8073)
         if command=='recover':
             c.add_argument('--method',choices=['ssh','uart','sd'],default='ssh');c.add_argument('--backup');c.add_argument('--ram-fit');c.add_argument('--port');c.add_argument('--serverip');c.add_argument('--boot-image')
         if command=='logs':c.add_argument('--directory',default='logs')
@@ -92,6 +93,12 @@ def execute(a):
         data['installation']=json.loads(s.run('cat /etc/zynqflash/installation.json'))
         if data['root_type']!='ubifs':raise ValueError('runtime root is not NAND UBIFS')
         if data['installation']['profile']!=pr.board_id:raise ValueError('runtime installation profile mismatch')
+        if data['installation']['variant']=='sdr':
+            from .verification import web_services
+            data['web']=web_services(s.host,a.http_port)
+        elif data['installation']['variant']=='linux':
+            s.run('test ! -e /usr/bin/websdr.bin')
+            data['linux_no_sdr_binary']=True
         print(json.dumps(data,indent=2));return 0
     if cmd=='recover':
         from .recovery import recover

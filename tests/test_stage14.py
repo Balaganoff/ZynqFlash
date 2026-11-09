@@ -78,6 +78,28 @@ class Stage14Tests(unittest.TestCase):
             self.assertIn(b'#!/bin/sh\nexec /sbin/init\n',content)
             self.assertIn(b'dev/console',content)
 
+    def test_websocket_accept_is_checked_against_client_nonce(self):
+        import base64,hashlib,socket,threading
+        from zynqflash.verification import websocket,GUID
+        for valid in [True,False]:
+            with self.subTest(valid=valid),socket.socket() as listener:
+                listener.bind(('127.0.0.1',0));listener.listen(1);listener.settimeout(2)
+                port=listener.getsockname()[1]
+                def serve():
+                    conn,_=listener.accept()
+                    with conn:
+                        conn.settimeout(2);request=b''
+                        while b'\r\n\r\n' not in request:request+=conn.recv(4096)
+                        key=next(line.split(b':',1)[1].strip() for line in request.split(b'\r\n') if line.lower().startswith(b'sec-websocket-key:'))
+                        accept=base64.b64encode(hashlib.sha1(key+GUID.encode()).digest()) if valid else b'wrong'
+                        conn.sendall(b'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+accept+b'\r\n\r\n')
+                        conn.recv(256)
+                t=threading.Thread(target=serve,daemon=True);t.start()
+                if valid:self.assertTrue(websocket('127.0.0.1',port,'/test')['accept_verified'])
+                else:
+                    with self.assertRaisesRegex(ValueError,'accept'):websocket('127.0.0.1',port,'/test')
+                t.join(2);self.assertFalse(t.is_alive())
+
     def test_oob_strip_is_bounded_and_preserves_main(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);(root/'dump').write_bytes(b'ABCDxxEFGHyy')

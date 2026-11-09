@@ -45,6 +45,7 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
     (tree/'etc/zynqflash/installation.json').write_text(json.dumps({'profile':profile.board_id,'variant':variant,'version':'0.3.0'},sort_keys=True)+'\n')
     (tree/'etc/issue').write_text(f'ZynqFlash Buildroot {variant} / {profile.board_id}\n')
     if variant=='linux':
+        shutil.rmtree(tree/'etc/websdr',ignore_errors=True)
         for name in ['S97leds','S98websdr','S51hostkey-id']:(tree/'etc/init.d'/name).unlink(missing_ok=True)
     # Copy previously built, libc-only MTD utilities. Fresh builds use their own outputs.
     for name in ['nanddump','nandwrite','flash_erase','ubiformat','ubiattach','ubidetach','mtdinfo','ubinfo']:
