@@ -1,0 +1,61 @@
+{
+  "format": "stage14-build-validation-v1",
+  "software_version": "0.3.0.dev0",
+  "matrix": [
+    {
+      "profile": "antminer-s9-xc7010-v1.2",
+      "variant": "linux",
+      "package": "build/stage14/v12-linux-current/antminer-s9-xc7010-v1.2-linux.pkg",
+      "size_bytes": 44702276,
+      "sha256": "09e821eebc2d0d92e0c7126816d66c2bc656c5aab6eb8ce40670e6f20aa7b54f",
+      "built_and_manifest_verified": true,
+      "this_package_physically_tested": false
+    },
+    {
+      "profile": "antminer-s9-xc7010-v1.2",
+      "variant": "sdr",
+      "package": "build/stage14/v12-sdr/antminer-s9-xc7010-v1.2-sdr.pkg",
+      "size_bytes": 198075481,
+      "sha256": "e536ff0ac036e6fd597e2e9a5f7c4b5cb2653e839a7f5fc1001d58bd5503b63a",
+      "built_and_manifest_verified": true,
+      "this_package_physically_tested": false
+    },
+    {
+      "profile": "antminer-s9-xc7010-v1.3",
+      "variant": "linux",
+      "package": "build/stage14/v13-linux-current/antminer-s9-xc7010-v1.3-linux.pkg",
+      "size_bytes": 30112412,
+      "sha256": "0409db09b63e8550b287e7923e88d0fdd122813e27eadcd8e5d3d4ad4663a842",
+      "built_and_manifest_verified": true,
+      "this_package_physically_tested": false
+    },
+    {
+      "profile": "antminer-s9-xc7010-v1.3",
+      "variant": "sdr",
+      "package": "build/stage14/v13-sdr/antminer-s9-xc7010-v1.3-sdr.pkg",
+      "size_bytes": 183470077,
+      "sha256": "6e497ad2393eea6e9ba7c4f3692de91d8a8bd9537562e1102ac626f8bfbcf5f0",
+      "built_and_manifest_verified": true,
+      "this_package_physically_tested": false
+    }
+  ],
+  "physically_installed_linux_package": {
+    "path": "build/stage14/v13-linux/antminer-s9-xc7010-v1.3-linux.pkg",
+    "sha256": "3d0c29cce9761ddbbbc895366b00981b1eef29aefe40ae296003784cdd364387",
+    "nand_write_readback_verified": true,
+    "nand_warm_boot_verified": true,
+    "cold_boot_pending": true
+  },
+  "github_source_commit": "d7dd526a2ee23f7505457b88f9e4287e4a05d86d",
+  "ci": {
+    "url": "https://github.com/Balaganoff/ZynqFlash/actions/runs/42682069820",
+    "python_3_10": "success",
+    "python_3_12": "success"
+  },
+  "pending": [
+    "owner Linux cold power cycle without SD",
+    "automatic Linux-to-SDR RAM transition",
+    "SDR write/readback/NAND boot/HTTP/WebSocket/persistence/reboot/cold test",
+    "stable 0.3.0 release after physical success"
+  ]
+}
