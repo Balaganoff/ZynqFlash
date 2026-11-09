@@ -29,3 +29,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_stage14.py' -v
       - name: Verify CLI entry point
         run: zynqflash --help
+      - name: Verify installed recovery resources outside checkout
+        run: |
+          cd "$(mktemp -d)"
+          python -c "from importlib.resources import files; assert files('zynqflash').joinpath('resources/enter-ram.sh').is_file(); assert files('zynqflash').joinpath('data/target-policy.json').is_file()"

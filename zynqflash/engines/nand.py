@@ -65,7 +65,7 @@ def write_slot(ssh,mtd,offset,image,remote):
     if offset<0 or offset%erase or offset+blocks*erase>mtd['size']:raise FlashError('physical slot outside measured MTD')
     if not mtd['flags']&0x400:raise FlashError('target MTD is read-only')
     ssh.upload(image,remote)
-    ssh.run(f'set -e; flash_erase /dev/{mtd["device"]} {offset} {blocks}; nandwrite -p -s {offset} /dev/{mtd["device"]} {q(remote)}',timeout=300,mutate=True)
+    ssh.run(f'set -e; flash_erase /dev/{mtd["device"]} {offset} {blocks}; nandwrite -k -p -s {offset} /dev/{mtd["device"]} {q(remote)}',timeout=300,mutate=True)
     # nanddump rounds length to a page. Hash only input bytes, preserving exact size.
     result=ssh.run(f'set -e; nanddump -q --bb=skipbad -s {offset} -l {size} /dev/{mtd["device"]} | head -c {size} | sha256sum',timeout=180)
     if result.split()[0]!=sha256_file(Path(image)):raise FlashError('slot readback hash mismatch')
@@ -77,6 +77,12 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
     if size>profile.nand['installation']['boot_chain']['capacity_bytes']:raise FlashError('reference boot image exceeds preserved chain')
     boot_hash=ssh.run(f'nanddump -q --bb=skipbad -s 0 -l {size} /dev/{m["device"]} | head -c {size} | sha256sum',timeout=120).split()[0]
     if boot_hash!=sha256_file(boot):raise FlashError('installed FSBL/FPGA/U-Boot does not match package compatibility reference')
+    for slot in profile.nand['installation']['slots'].values():
+        if not slot.get('preserve_existing'):continue
+        image=Path(directory)/slot['artifact'];m=measured[slot['partition']]
+        off=slot['offset_bytes']-m['offset'];n=image.stat().st_size
+        digest=ssh.run(f'nanddump -q --bb=skipbad -s {off} -l {n} /dev/{m["device"]} | head -c {n} | sha256sum',timeout=120).split()[0]
+        if digest!=sha256_file(image):raise FlashError('required existing bootstrap slot mismatch; use a qualified RAM installer')
     plan={'profile':profile.board_id,'variant':data['variant'],'root_partition':profile.nand['installation']['root_partition'],'slots':profile.nand['installation']['slots'],'boot_chain':'preserved','apply':apply}
     journal(log,'preflight',plan=plan,inventory=info)
     if not apply:return plan
@@ -100,6 +106,9 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
         ssh.run(f'ubiformat /dev/{root["device"]} -y -q -s {root["writesize"]} -O {profile.nand["ubi_geometry_observed"]["vid_header_offset"]} -f /run/zynqflash/rootfs.ubi',timeout=600,mutate=True)
         journal(log,'root_formatted')
         for name,slot in install['slots'].items():
+            if slot.get('preserve_existing'):
+                journal(log,'slot_preserved',slot=name)
+                continue
             m=measured[slot['partition']]
             write_slot(ssh,m,slot['offset_bytes']-m['offset'],Path(directory)/slot['artifact'],'/run/zynqflash/'+slot['artifact'])
             journal(log,'slot_readback_ok',slot=name)
@@ -155,12 +164,19 @@ def restore(ssh,profile,directory,*,log=None,audit_tool=None):
         old=row['mtd'];new=measured.get(old['name'])
         if not new or new['offset']!=old['offset'] or new['size']!=old['size']:raise FlashError('recovery physical layout changed')
         if saved['bad_block_maps'][old['device']]['bad_blocks']!=[]:raise FlashError('automatic recovery with bad-block relocation is unqualified; use RAM recovery investigation')
+    if audit_tool:
+        ssh.upload(audit_tool,'/run/zynqflash-badblocks')
+        ssh.run('chmod 700 /run/zynqflash-badblocks',mutate=True)
+    for m in measured.values():
+        report=ssh.run('/run/zynqflash-badblocks /dev/'+m['device'],timeout=120)
+        if not report.rstrip().endswith('bad_blocks=0'):raise FlashError('current bad-block map differs; automatic recovery refused')
     ssh.run('umount /mnt/zynqflash-root 2>/dev/null || true; ubidetach /dev/ubi_ctrl -d 0 2>/dev/null || true; mkdir -p /run/zynqflash',mutate=True)
     with tempfile.TemporaryDirectory() as tmp:
         name=install['root_partition'];m=measured[name];row=next(r for r in saved['files'] if r.get('mtd',{}).get('name')==name)
         main=Path(tmp)/'root-main.bin';backup.main_area(directory,row,main)
         write_slot(ssh,m,0,main,'/run/zynqflash/restore-root.bin')
         for slot in install['slots'].values():
+            if slot.get('preserve_existing'):continue
             m=measured[slot['partition']];row=next(r for r in saved['files'] if r.get('mtd',{}).get('name')==slot['partition'])
             main=Path(tmp)/slot['artifact'];offset=slot['offset_bytes']-m['offset']
             backup.main_area(directory,row,main,offset=offset,length=slot['capacity_bytes'])

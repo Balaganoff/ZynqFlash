@@ -12,7 +12,8 @@ from .profile import BoardProfile
 from .hardware.ssh import SSH
 from .hardware.detect import inspect,qualify
 from .engines.nand import flash,enter_ram,restore
-ROOT=Path(__file__).resolve().parents[1]
+from .workspace import workspace
+ROOT=workspace()
 
 def profile(name):
     name=name or 'antminer-s9-xc7010-v1.3'
@@ -111,18 +112,71 @@ def execute(a):
 def menu():
     labels=['Detect board','Inspect hardware','Backup NAND / SD','Build Linux','Build SDR Receiver','Customize Buildroot','Flash NAND','Verify installation','Recover board','View logs','Exit']
     commands=['detect','inspect','backup','build','build','customize','flash','verify','recover','logs']
+    state={'target':'','profile':'antminer-s9-xc7010-v1.3','known_hosts':''}
+    def ask(label,default=''):
+        value=input(label+(f' [{default}]' if default else '')+': ').strip()
+        return value or default
+    def board():
+        profiles=sorted(p.stem for p in (Path(__file__).parent/'data').glob('antminer*.json'))
+        for i,p in enumerate(profiles,1):print(f'  {i}. {p}')
+        default=str(profiles.index(state['profile'])+1)
+        answer=ask('Hardware profile number',default)
+        if not answer.isdigit() or not 1<=int(answer)<=len(profiles):raise ValueError('invalid profile selection')
+        state['profile']=profiles[int(answer)-1]
+        return ['--profile',state['profile']]
+    def connection(required=True):
+        state['target']=ask('SSH target',state['target'])
+        if required and not state['target']:raise ValueError('SSH target is required')
+        if not state['target']:return []
+        state['known_hosts']=ask('Verified known_hosts file (blank uses SSH default)',state['known_hosts'])
+        args=['--target',state['target']]
+        if state['known_hosts']:args+=['--known-hosts',state['known_hosts']]
+        return args
     print('ZynqFlash 0.3')
     while True:
         for i,label in enumerate(labels,1):print(f'{i}. {label}')
-        try:choice=int(input('Select: '))
-        except (EOFError,ValueError):return 0
-        if choice==11:return 0
-        if not 1<=choice<=10:continue
-        command=commands[choice-1];args=[command]
-        if choice in {4,5}:args+=['--variant','linux' if choice==4 else 'sdr']
-        print('Arguments (for example --target IP --profile PROFILE --known-hosts FILE; Flash uses --apply):')
-        args+=shlex.split(input('> '))
-        rc=main(args);print('Completed' if rc==0 else f'Failed ({rc})')
+        try:
+            choice=int(ask('Select'))
+            if choice==11:return 0
+            if not 1<=choice<=10:continue
+            command=commands[choice-1];args=[command]
+            if command=='logs':
+                logs=sorted(Path('logs').glob('*.jsonl'))[-20:]
+                for i,p in enumerate(logs,1):print(f'{i}. {p}')
+                if logs:
+                    n=ask('Log number (blank returns)')
+                    if n.isdigit() and 1<=int(n)<=len(logs):print('\n'.join(logs[int(n)-1].read_text().splitlines()[-50:]))
+                continue
+            if command=='detect':args+=connection(False)
+            else:args+=board()
+            if command in {'inspect','backup','verify','flash'}:args+=connection()
+            if command in {'build','customize'}:
+                variant=('linux' if choice==4 else 'sdr') if command=='build' else ask('Variant linux/sdr','linux')
+                args+=['--variant',variant]
+                cfg=ask('Saved Buildroot config (blank uses default)')
+                if cfg:args+=['--config',cfg]
+                if command=='customize':args+=['--menuconfig']
+                elif ask('Use existing verified build cache? y/n','y').lower()=='n':args+=['--from-source']
+            if command in {'build','backup','customize','inspect'}:
+                out=ask('Output path (blank uses default)')
+                if out:args+=['--output',out]
+            if command=='backup':
+                sd=ask('SD whole-device path to include (blank: NAND only)')
+                if sd:args+=['--sd',sd]
+            if command=='flash':
+                args+=['--package',ask('Firmware .pkg path')]
+                if main(args):continue
+                if ask('Apply this plan and reboot? y/n','n').lower()!='y':continue
+                args+=['--apply','--reboot']
+            if command=='recover':
+                method=ask('Recovery method ssh/uart/sd','ssh');args+=['--method',method]
+                if method=='ssh':args+=connection()+['--backup',ask('Checked backup directory')]
+                elif method=='uart':args+=['--port',ask('Stable UART device path'),'--ram-fit',ask('RAM FIT filename on SD/TFTP')]
+                else:args+=['--ram-fit',ask('Local recovery.itb'),'--boot-image',ask('Qualified SD BOOT.BIN'),'--output',ask('New SD staging directory')]
+                if method!='sd' and ask('Apply recovery? y/n','n').lower()=='y':args+=['--apply']
+            rc=main(args);print('Completed' if rc==0 else f'Failed ({rc})')
+        except EOFError:return 0
+        except (ValueError,OSError) as e:print('zynqflash: '+str(e))
 
 def main(argv=None):
     argv=list(sys.argv[1:] if argv is None else argv)

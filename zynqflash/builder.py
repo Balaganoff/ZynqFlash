@@ -8,7 +8,8 @@ from pathlib import Path
 from . import firmware
 from .manifest import sha256_file
 
-ROOT=Path(__file__).resolve().parents[1]
+from .workspace import workspace
+ROOT=workspace()
 os.environ['PATH']=str(ROOT/'build/host-tools/bin')+os.pathsep+os.environ['PATH']
 def run(*args,**kw): subprocess.run(list(map(str,args)),check=True,**kw)
 def build(profile, variant, output, *, config=None, reuse=True, authorized_key=None):
@@ -54,6 +55,8 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
     shutil.copyfile(cfg,package/'buildroot.config')
     b=profile.data['builder'];z=ROOT/b['kernel_cache'];dtb=ROOT/b['dtb_cache']
     shutil.copyfile(z,package/'zImage');shutil.copyfile(dtb,package/'system.dtb')
+    modules=z.parent/'modules/lib/modules'
+    if modules.is_dir():shutil.copytree(modules,tree/'lib/modules',dirs_exist_ok=True,symlinks=True)
     install=profile.nand['installation'];idx=install['root_mtd_index']
     # The selected DT must already describe this revision's independently verified map.
     run('fdtput','-t','s',package/'system.dtb','/chosen','bootargs',f'console=ttyPS0,115200 ubi.mtd={idx} root=ubi0:rootfs rootfstype=ubifs rw rootwait')
@@ -63,7 +66,9 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
         (tree/'boot').mkdir(exist_ok=True);shutil.copyfile(package/'zImage',tree/'boot/zImage');shutil.copyfile(package/'system.dtb',tree/'boot/websdr.dtb')
         boot=profile.data['boot'];k=hex(boot['kernel_load']);d=hex(boot['dtb_load'])
         script=output/'boot.cmd';script.write_text(f'ubi part {install["root_partition"]}\nubifsmount ubi0:rootfs\nubifsload {k} /boot/zImage\nubifsload {d} /boot/websdr.dtb\nsetenv bootargs console=ttyPS0,115200 ubi.mtd={idx} root=ubi0:rootfs rootfstype=ubifs rw rootwait\nbootz {k} - {d}\n')
-        run('mkimage','-A','arm','-T','script','-C','none','-n','ZynqFlash NAND boot','-d',script,package/'boot.scr')
+        slot=install['slots']['boot-script']
+        if slot.get('preserve_existing'):shutil.copyfile(ROOT/slot['artifact_source'],package/'boot.scr')
+        else:run('mkimage','-A','arm','-T','script','-C','none','-n','ZynqFlash NAND boot','-d',script,package/'boot.scr')
     boot_image=ROOT/b['boot_image_cache']
     if not boot_image.is_file():raise ValueError('missing reference BootGen image; provide validated board artifact cache')
     shutil.copyfile(boot_image,package/'boot-image.bin')

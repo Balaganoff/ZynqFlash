@@ -132,7 +132,9 @@
             "partition": "boot-area",
             "offset_bytes": 10223616,
             "capacity_bytes": 262144,
-            "artifact": "boot.scr"
+            "artifact": "boot.scr",
+            "preserve_existing": true,
+            "artifact_source": "build/stage10/boot-script/boot.scr.page"
           }
         },
         "boot_chain": {

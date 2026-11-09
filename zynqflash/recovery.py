@@ -15,7 +15,8 @@ def recover(a,profile,ssh):
         if data['board_profile']!=profile.board_id:raise ValueError('backup/profile mismatch')
         print('Restore ECC-aware rootfs and profile kernel/DTB/script slots; preserve boot chain and BBT')
         if a.apply:
-            ssh.guard_write();enter_ram(ssh);restore(ssh,profile,a.backup,log=a.log)
+            from .cli import audit_tool
+            ssh.guard_write();enter_ram(ssh);restore(ssh,profile,a.backup,log=a.log,audit_tool=audit_tool())
             if a.reboot:ssh.run('sync; reboot',mutate=True,check=False)
         return 0
     if a.method=='sd':

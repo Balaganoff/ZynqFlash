@@ -18,8 +18,9 @@ export KBUILD_BUILD_TIMESTAMP="$(date -u -d "@$SOURCE_DATE_EPOCH" '+%Y-%m-%d %H:
 export KBUILD_BUILD_USER=zynqflash KBUILD_BUILD_HOST=builder
 cross="$base/build/toolchains/armv7-eabihf--glibc--stable-2026.08-1/bin/arm-buildroot-linux-gnueabihf-"
 make -C "$src" O="$out" ARCH=arm CROSS_COMPILE="$cross" olddefconfig
-make -C "$src" O="$out" ARCH=arm CROSS_COMPILE="$cross" -j"${JOBS:-8}" zImage
+make -C "$src" O="$out" ARCH=arm CROSS_COMPILE="$cross" -j"${JOBS:-8}" zImage modules
 cp "$out/arch/arm/boot/zImage" "$cache/zImage"
+make -C "$src" O="$out" ARCH=arm CROSS_COMPILE="$cross" INSTALL_MOD_PATH="$cache/modules" modules_install
 for revision in 1.2 1.3; do
     if [[ "$revision" == 1.2 ]]; then dest=build/stage9/fit/system.dtb; else dest=build/stage13/nand-install/nand-system.dtb; fi
     mkdir -p "$(dirname "$dest")"

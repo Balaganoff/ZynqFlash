@@ -29,3 +29,16 @@ to private Balaganoff/ZynqFlash. Do not publish credentials, SSH keys, unique
 secrets, user-data dumps, or NAND/SD backups. Target release 0.3.0 only after
 physical Linux and SDR install/boot verification; verify CI Python 3.10/3.12.
 Record meaningful implementation and hardware milestones in project and Git.
+
+Stage 14 progress (2026-11-09): the new ZynqFlash flash command physically
+installed Linux on V1.3; kernel/DTB and logical UBIFS readback passed, NAND
+warm boot and SSH passed without SD, and WebSDR is absent from Linux. A V1.2
+package against V1.3 was rejected before any write. Complete V1.3 ECC-aware
+main+OOB backups are under backups/stage14/. V1.3 was sent clean poweroff for
+the owner's required Linux cold cycle. UART capture is waiting; no cold Linux
+trace has arrived yet. Do not claim Stage 14 complete or tag 0.3.0: Linux cold
+boot, automatic Linux-to-SDR RAM transition, SDR install and its network/
+persistence/reboot/cold tests remain. SDR package is built locally under
+build/stage14/v13-sdr/. Source is published on private GitHub branch
+feature/stage14-zynqflash-0.3; first Python 3.10/3.12 CI passed. See
+reports/STAGE14_VALIDATION.md for evidence and pending tests.

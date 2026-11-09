@@ -34,8 +34,9 @@ The fixed boot slots are checked for bad blocks rather than silently shifted.
 UBI handles bad blocks and erase counters for rootfs. Linux on-die-ECC main
 writes are used; the program never synthesizes or replays OOB ECC bytes.
 Current boot image compatibility is checked before entering RAM or erasing.
-FSBL/FPGA/U-Boot replacement remains unqualified and is not attempted. An
-existing read-only MTD partition is refused for writes; use the matching RAM
+FSBL/FPGA/U-Boot replacement remains unqualified and is not attempted. The V1.2 verified bootstrap page is matched and preserved rather than
+rewritten through the original read-only MTD. Other
+existing read-only MTD partitions are refused for writes; use the matching RAM
 installer/kernel rather than forcing unknown MTD semantics.
 
 ## Firmware format
@@ -51,6 +52,10 @@ rootfs.ubi, reference boot-image.bin, buildroot.config and recovery initramfs/FI
 The reference boot image is for compatibility checking and preservation; its
 presence is not permission or qualification to replay it through raw NAND.
 Checksums detect corruption; packages are not cryptographically signed releases.
+
+For an installed console script, run builds in the source checkout or set
+`ZYNQFLASH_WORKSPACE=/path/to/websdr-buildroot`. Runtime read-only commands
+do not require a Buildroot checkout.
 
 ## Reproduce software inputs
 
