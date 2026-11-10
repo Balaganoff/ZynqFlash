@@ -1,11 +1,11 @@
 {
   "version": "0.3.0",
-  "complete": false,
+  "complete": true,
   "linux_flash_readback": true,
   "linux_cold_without_sd": true,
   "sdr_flash_readback": true,
   "sdr_warm_without_sd": true,
-  "sdr_cold_without_sd": false,
+  "sdr_cold_without_sd": true,
   "ssh": true,
   "http_main_admin": true,
   "websocket": true,
@@ -14,7 +14,8 @@
   "backup_verified": true,
   "ssh_root_recovery_readback_boot": true,
   "reference_v12_unmodified": true,
-  "remaining": "Owner must cold-cycle final SDR installation without SD; capture UART and verify runtime before marking complete or publishing stable 0.3.0",
+  "remaining": null,
   "rf_validated": false,
-  "bootloader_replacement_recovery_validated": false
+  "bootloader_replacement_recovery_validated": false,
+  "final_cold_date": "2026-11-10"
 }

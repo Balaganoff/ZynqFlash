@@ -1,6 +1,6 @@
 {
   "format": "stage14-build-validation-v1",
-  "software_version": "0.3.0.dev0",
+  "software_version": "0.3.0",
   "matrix": [
     {
       "profile": "antminer-s9-xc7010-v1.2",
@@ -39,7 +39,8 @@
       "this_package_physically_tested": true,
       "nand_write_readback_verified": true,
       "nand_warm_boot_verified": true,
-      "cold_boot_pending": true
+      "cold_boot_pending": false,
+      "cold_boot_verified": true
     }
   ],
   "physically_installed_linux_package": {
@@ -55,8 +56,5 @@
     "python_3_10": "success",
     "python_3_12": "success"
   },
-  "pending": [
-    "owner final SDR cold power cycle without SD and runtime verification",
-    "stable version/main CI/tag/release after final physical success"
-  ]
+  "pending": []
 }

@@ -1,7 +1,6 @@
-# ZynqFlash 0.3.0 — release candidate (pending SDR cold boot)
+# ZynqFlash 0.3.0
 
-This release remains 0.3.0.dev0 until the final SDR cold boot without SD is
-physically verified. No stable 0.3.0 tag or release has been created.
+Released after physical Linux and SDR NAND installation and cold-boot validation on V1.3.
 
 - Linux and SDR Receiver firmware variants, four revision/variant packages.
 - Guided menu and automation CLI; saved Buildroot configuration/menuconfig.
@@ -17,7 +16,7 @@ physically verified. No stable 0.3.0 tag or release has been created.
 Physical V1.3 validation: Linux flash and cold NAND boot; automatic Linux-to-SDR
 installation; SDR NAND reboots; HTTP and SND/waterfall/admin WebSocket; admin
 configuration save surviving reboot; Diagnostic/SDR switching; real SSH snapshot
-recovery to Linux and subsequent return to SDR. Final SDR cold boot is outstanding.
+recovery to Linux and subsequent return to SDR. Final SDR cold boot without SD passed on 2026-11-10; SSH, HTTP/WebSocket, saved settings and zero ECC failures were verified.
 
 V1.2 remains a read-only reference. Its installation support is implemented,
 but Stage 14 physical writes are verified only on V1.3. BootROM/FSBL/U-Boot

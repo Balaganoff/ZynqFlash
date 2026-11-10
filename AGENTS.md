@@ -30,17 +30,12 @@ secrets, user-data dumps, or NAND/SD backups. Target release 0.3.0 only after
 physical Linux and SDR install/boot verification; verify CI Python 3.10/3.12.
 Record meaningful implementation and hardware milestones in project and Git.
 
-Stage 14 progress (2026-11-09): Linux flash/readback and cold NAND boot without
-SD passed. Automatic Linux→RAM→SDR installation, SDR NAND reboots, SSH,
-HTTP main/admin, SND/WF/admin WebSocket, admin settings surviving reboot,
-Diagnostic/SDR switching and real SSH snapshot recovery back to Linux all
-passed. SDR was then installed again and is LEFT RUNNING at .55:8073, profile
-sdr, SOFTWARE TEST SOURCE, original receiver name restored, user probe retained.
-Protected boot/environment prefix and full BBT tail match original ECC-aware
-main+OOB captures exactly. ECC failures are zero. V1.2 was not modified.
-Only final SDR cold power cycle without SD remains for physical acceptance;
-the owner is away. Keep SDR running until return. Before that cold test,
-confirm UART capture by serial. Do not tag stable 0.3.0 until the cold trace and
-runtime pass. reports/STAGE14_RELEASE_GATE.json complete and sdr_cold_without_sd
-must stay false until then. Private feature/stage14-zynqflash-0.3 is published;
-CI targets Python 3.10/3.12. See reports/STAGE14_VALIDATION.md for evidence.
+Stage 14 final physical acceptance (2026-11-10): Linux and SDR installation,
+readback and cold NAND boot without SD passed on V1.3. SDR SSH, HTTP main/admin,
+SND/WF/admin WebSocket, settings persistence, Diagnostic/SDR switching and real
+SSH snapshot recovery to Linux followed by SDR reinstall passed. Final cold
+trace: logs/stage14-sdr-final-cold-boot-20261110.bin. BOOT_MODE=4, no mmcblk,
+ECC failures zero, original receiver name and user probe retained. V1.3 is left
+running SDR at .55:8073, SOFTWARE TEST SOURCE; V1.2 was not modified.
+Release gate is complete. Stable 0.3.0 may be published after CI passes.
+RF/ADC and full bootloader replacement recovery remain unverified.

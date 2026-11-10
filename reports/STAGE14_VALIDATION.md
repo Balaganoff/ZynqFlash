@@ -1,10 +1,10 @@
 # Stage 14 hardware validation — 2026-11-09
 
-ZynqFlash 0.3.0.dev0 has physically installed both Linux and SDR Receiver on
+ZynqFlash 0.3.0 has physically installed both Linux and SDR Receiver on
 experimental V1.3. Linux cold boot without SD passed. SDR installation, NAND
 reboots, HTTP/WebSocket, saved configuration and real SSH snapshot recovery
-passed. **The final SDR cold power cycle without SD is still pending.**
-Do not mark Stage 14 complete, change to stable 0.3.0 or create its release yet.
+passed. **Final SDR cold boot without SD passed on 2026-11-10.**
+Physical acceptance is complete; stable publication follows passing CI.
 
 ## Physical sequence and results
 
@@ -27,7 +27,7 @@ Do not mark Stage 14 complete, change to stable 0.3.0 or create its release yet.
 | Real recovery from checked Linux snapshot | full ECC-aware root and boot slots read back correctly; Linux NAND boot, SSH, user probe passed | logs/stage14-recover-linux.jsonl, recovered-linux-runtime.json |
 | Reinstall SDR after recovery | passed; final SDR system running | logs/stage14-sdr-final-flash.jsonl, sdr-final-runtime.json |
 | Preserve original boot chain/environment and BBT | exact ECC-aware main+OOB comparison passed after all operations | logs/stage14-final-preserved-regions.json |
-| Final SDR cold power cycle without SD | pending owner return | not yet claimed |
+| Final SDR cold power cycle without SD | passed 2026-11-10 | logs/stage14-sdr-final-cold-boot-20261110.bin and sdr-cold-runtime-20261110.json |
 
 The protected prefix [0,0x01020000) and entire tail [0x0fe00000,0x10000000)
 matched Stage 13 captures including OOB. These are ECC-aware read semantics,
@@ -60,7 +60,7 @@ Local regression suites now contain 16 legacy and 11 Stage 14 tests.
 The manual admin persistence probe is tools/test_stage14_admin_persistence.py;
 its full configuration snapshot is private, ignored and never included here.
 Stable publication is gated by reports/STAGE14_RELEASE_GATE.json and passing
-main CI. Both the complete flag and SDR cold flag remain false.
+main CI. Both mandatory final cold and complete flags are now true.
 
 ## Explicit qualification limits
 
@@ -71,3 +71,14 @@ snapshot restoration with an unchanged zero-bad-block map; it is not full
 BootROM/FSBL/U-Boot replacement recovery. Newly generated SD/UART RAM recovery
 FITs and bad-block relocation recovery are not physically qualified. LED
 service runs; V1.3 visual LED mapping and real RF/ADC are not claimed.
+
+
+## Final cold acceptance — 2026-11-10
+
+The owner cycled V1.3 power with SD absent. UART captured FSBL NAND mode,
+legacy U-Boot NAND kernel/DTB reads and SDR UBIFS startup. Strict SSH verified
+BOOT_MODE=4, no mmcblk device, sdr role, retained original receiver name and
+Linux user probe, HTTP main/admin 200 and SND/WF/admin WebSocket 101 with
+verified accept. All MTD ECC failure counters were zero.
+This supersedes earlier pending-cold-test instructions. Release gate is complete.
+RF/ADC, full bootloader replacement and V1.2 physical writes remain unclaimed.
