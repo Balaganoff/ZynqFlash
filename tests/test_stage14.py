@@ -11,7 +11,7 @@ from zynqflash.hardware.detect import qualify
 from zynqflash.hardware.ssh import SSH,TransportError
 from zynqflash.engines.nand import check_images,require_ram,FlashError,flash
 from zynqflash.profile import ProfileError
-from zynqflash.manifest import ManifestError
+from zynqflash.manifest import ManifestError,sha256_file
 from zynqflash import firmware,backup
 from test_zynqflash import synthetic_ubi
 
@@ -34,6 +34,29 @@ class Stage14Tests(unittest.TestCase):
         for field in ['size','offset','writesize','oobsize','ecc_strength','ecc_failures']:
             info=copy.deepcopy(self.info);info['mtd'][0][field]+=1
             with self.subTest(field=field),self.assertRaises(ProfileError):qualify(self.p,info)
+    def test_v13_legacy_nand_map_is_accepted_only_as_declared_transition_source(self):
+        legacy_name,parts=next(iter(self.p.nand['legacy_partitions'].items()))
+        g=self.p.nand['geometry'];info=copy.deepcopy(self.info);info['mtd']=[]
+        for index,(name,part) in enumerate(parts.items()):
+            info['mtd'].append({'name':name,'device':'mtd'+str(index),'offset':part['offset_bytes'],'size':part['size_bytes'],'erasesize':g['eraseblock_bytes'],'writesize':g['page_data_bytes'],'oobsize':g['oob_bytes'],'ecc_strength':4,'ecc_step_size':512,'flags':0 if part['read_only'] else 1024,'ecc_failures':0})
+        qualify(self.p,info)
+        self.assertEqual(info['partition_layout'],legacy_name)
+        info['mtd'][1]['size']-=g['eraseblock_bytes']
+        with self.assertRaisesRegex(ProfileError,'supported board layout'):
+            qualify(self.p,info)
+    def test_direct_flash_refuses_to_erase_from_legacy_mtd_view(self):
+        legacy_name,parts=next(iter(self.p.nand['legacy_partitions'].items()))
+        g=self.p.nand['geometry'];info=copy.deepcopy(self.info);info['mtd']=[]
+        for index,(name,part) in enumerate(parts.items()):
+            info['mtd'].append({'name':name,'device':'mtd'+str(index),'offset':part['offset_bytes'],'size':part['size_bytes'],'erasesize':g['eraseblock_bytes'],'writesize':g['page_data_bytes'],'oobsize':g['oob_bytes'],'ecc_strength':4,'ecc_step_size':512,'flags':0 if part['read_only'] else 1024,'ecc_failures':0})
+        with tempfile.TemporaryDirectory() as tmp:
+            d=self.package(tmp)
+            class FakeSSH:
+                def run(self,script,**kwargs):return sha256_file(d/'boot-image.bin')
+            with patch('zynqflash.engines.nand.inspect',return_value=info),patch('zynqflash.engines.nand.enter_ram') as ram,patch('zynqflash.engines.nand.backup.acquire') as acq:
+                with self.assertRaisesRegex(FlashError,'qualified UART RAM bootstrap'):
+                    flash(FakeSSH(),self.p,d,apply=True,backup_dir=Path(tmp)/'backup',log=Path(tmp)/'log')
+                ram.assert_not_called();acq.assert_not_called()
     def test_reference_write_guard_checks_resolved_ip(self):
         with patch('socket.getaddrinfo',return_value=[(2,1,6,'',('192.168.1.53',0))]):
             with self.assertRaises(TransportError):SSH('reference-alias').guard_write()
