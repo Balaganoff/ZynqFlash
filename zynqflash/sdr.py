@@ -17,6 +17,7 @@ read1 /sys/class/fpga_manager/fpga0/status fpga_status
 [ -e /dev/sdrdma-stream-ro ] && emit stream_ro_device present || emit stream_ro_device absent
 [ -e /dev/spidev0.0 ] && emit spi_device present || emit spi_device absent
 [ -e /usr/bin/websdr.bin ] && emit websdr_binary present || emit websdr_binary absent
+[ -f /usr/share/zynqflash/websdr-test-source ] && emit test_source_compiled yes || emit test_source_compiled no
 mode=hardware; [ -r /data/config/zynqflash/sdr-source ] && { IFS= read -r mode </data/config/zynqflash/sdr-source || true; }
 emit configured_mode "$mode"
 test_active=0
@@ -54,7 +55,7 @@ def assess(raw: dict[str, str]) -> dict:
     if not irq_seen: blockers.append('no SDR IRQ activity observed')
     blockers.append('no independently verified IQ frame counter or captured sample block is available')
     return {
-        'software': {'websdr_installed': app, 'configured_source': raw.get('configured_mode', 'unknown'), 'test_source_active': test},
+        'software': {'websdr_installed': app, 'configured_source': raw.get('configured_mode', 'unknown'), 'test_source_compiled': raw.get('test_source_compiled') == 'yes', 'test_source_active': test},
         'fpga': {'manager_state': raw.get('fpga_state', 'unknown'), 'manager_name': raw.get('fpga_name', 'unknown'), 'bitstream_identity': 'not exposed by this FPGA Manager interface'},
         'linux_iq_path': {'device_tree_node': raw.get('dt_node'), 'platform_driver': raw.get('platform_driver'), 'original_sdrdma_device': raw.get('sdrdma_device'), 'diagnostic_stream_device': raw.get('stream_ro_device'), 'spi_device': raw.get('spi_device'), 'irq_counters': irq, 'irq_activity_observed': irq_seen},
         'assessment': {'software_present': app, 'fpga_driver_path_structurally_ready': bool(fpga_operating and driver and raw.get('dt_node') == 'present'), 'irq_activity_observed': irq_seen, 'iq_transfer_confirmed': False, 'rf_reception_confirmed': False, 'blockers': blockers},
