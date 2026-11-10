@@ -1,10 +1,10 @@
-# Stage 14 hardware validation — 2026-11-09
+# Stage 14 final report — 2026-11-10
 
 ZynqFlash 0.3.0 has physically installed both Linux and SDR Receiver on
 experimental V1.3. Linux cold boot without SD passed. SDR installation, NAND
 reboots, HTTP/WebSocket, saved configuration and real SSH snapshot recovery
 passed. **Final SDR cold boot without SD passed on 2026-11-10.**
-Physical acceptance is complete; stable publication follows passing CI.
+Physical acceptance and publication are complete. ZynqFlash 0.3.0 is released.
 
 ## Physical sequence and results
 
@@ -43,9 +43,8 @@ It is not powered off. SSH and UART work. SOFTWARE TEST SOURCE is active
 (WEBSDR_TEST_SOURCE=1); ADC/RF reception remains unverified. The original
 receiver name was restored after the WebSocket persistence test. The generic
 Linux user probe survived conversion, recovery and return to SDR.
-The owner is away; do not interrupt service merely to wait for a cold test.
-At return, start/confirm UART recording, physically cold-cycle with SD absent,
-then check NAND trace, BOOT_MODE, SSH, variant, HTTP/WebSocket and persistence.
+The final cold test completed on 2026-11-10. No further restart is required
+for Stage 14 acceptance.
 
 ## Software and publication
 
@@ -54,8 +53,12 @@ The build matrix distinguishes freshly built artifacts from exact packages
 physically flashed. User data, snapshots, NAND/SD dumps, keys and firmware
 binaries remain local and are excluded from source publication.
 
-Source is published privately on feature/stage14-zynqflash-0.3. Python 3.10
-and 3.12 CI passed on published source; final fixes use the same matrix.
+Source is published privately on main at commit
+40d4907260b6a0e4b6d2d5fc68b4ad0d7a7a194a, tagged v0.3.0.
+Release: https://github.com/Balaganoff/ZynqFlash/releases/tag/v0.3.0
+Final CI: https://github.com/Balaganoff/ZynqFlash/actions/runs/42751081806
+Python 3.10 and 3.12 jobs, package installation, offline tests and the
+stable release job all passed. The release is published, not a draft.
 Local regression suites now contain 16 legacy and 11 Stage 14 tests.
 The manual admin persistence probe is tools/test_stage14_admin_persistence.py;
 its full configuration snapshot is private, ignored and never included here.
