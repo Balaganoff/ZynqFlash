@@ -71,7 +71,7 @@ def write_slot(ssh,mtd,offset,image,remote):
     result=ssh.run(f'set -e; nanddump -q --bb=skipbad -s {offset} -l {size} /dev/{mtd["device"]} | head -c {size} | sha256sum',timeout=180)
     if result.split()[0]!=sha256_file(Path(image)):raise FlashError('slot readback hash mismatch')
 
-def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_tool=None):
+def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_tool=None,data_snapshot=None):
     log=log or Path('logs/stage14-flash.jsonl');data=firmware.verify(directory,profile);check_images(profile,directory,data)
     info=inspect(ssh);measured=qualify(profile,info)
     boot=Path(directory)/'boot-image.bin';m=measured['boot-area'];size=boot.stat().st_size
@@ -84,9 +84,11 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
         off=slot['offset_bytes']-m['offset'];n=image.stat().st_size
         digest=ssh.run(f'nanddump -q --bb=skipbad -s {off} -l {n} /dev/{m["device"]} | head -c {n} | sha256sum',timeout=120).split()[0]
         if digest!=sha256_file(image):raise FlashError('required existing bootstrap slot mismatch; use a qualified RAM installer')
-    plan={'profile':profile.board_id,'variant':data['variant'],'root_partition':profile.nand['installation']['root_partition'],'storage_layout':data.get('storage_layout'),'slots':profile.nand['installation']['slots'],'boot_chain':'preserved','apply':apply}
+    live_layout=info.get('partition_layout','current')
+    plan={'profile':profile.board_id,'variant':data['variant'],'root_partition':profile.nand['installation']['root_partition'],'storage_layout':data.get('storage_layout'),'slots':profile.nand['installation']['slots'],'boot_chain':'preserved','live_partition_layout':live_layout,'layout_transition_required':live_layout!='current','apply':apply}
     journal(log,'preflight',plan=plan,inventory=info)
     if not apply:return plan
+    if live_layout!='current':raise FlashError('NAND map migration requires zynqflash install with the qualified UART RAM bootstrap; direct flash refuses the legacy MTD view')
     ssh.guard_write();enter_ram(ssh);info=require_ram(ssh);measured=qualify(profile,info)
     if not audit_tool:raise FlashError('physical bad-block audit tool is required for applying firmware')
     if backup_dir is None:raise FlashError('automatic backup destination is required')
@@ -134,6 +136,16 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
         old_root_bytes=volume_bytes('rootfs')
         old_data_bytes=volume_bytes('data')
         data_source=ssh.run('if [ -d /data ]; then cd /data && find . -type f ! -name .zynqflash-data-v1 -exec sha256sum {} \\; | sort; else true; fi',timeout=120)
+        if data_snapshot:
+            archive=Path(data_snapshot['path']);manifest=data_snapshot['manifest']
+            if archive.stat().st_size!=manifest['size_bytes'] or sha256_file(archive)!=manifest['sha256']:
+                raise FlashError('host /data snapshot failed size/SHA256 verification')
+            remote='/run/zynqflash/data-snapshot.tar'
+            ssh.upload(archive,remote)
+            remote_hash=ssh.run('sha256sum '+q(remote)).split()[0]
+            if remote_hash!=manifest['sha256']:raise FlashError('RAM /data snapshot upload SHA256 mismatch')
+            data_source=manifest['file_hashes']
+            journal(log,'data_snapshot_staged',sha256=manifest['sha256'],size_bytes=manifest['size_bytes'])
         image_bytes=Path(directory,'rootfs.ubifs').stat().st_size
         wanted_data_bytes=data_volume['volume_bytes'] if data_volume else None
         wanted_root_bytes=int(storage.get('rootfs_volume_bytes',0))
@@ -170,7 +182,7 @@ mkdir -p /mnt/zynqflash-data
 mount -t ubifs ubi0:data /mnt/zynqflash-data
 d=/mnt/zynqflash-data
 mkdir -p "$d/config/zynqflash" "$d/websdr" "$d/profiles" "$d/bookmarks" "$d/apps" "$d/hardware" "$d/radio" "$d/events"
-if [ -d /data ]; then cp -a /data/. "$d/"; fi
+if [ -f /run/zynqflash/data-snapshot.tar ]; then tar -xf /run/zynqflash/data-snapshot.tar -C "$d"; elif [ -d /data ]; then cp -a /data/. "$d/"; fi
 sync
 '''
                 ssh.run(migration,timeout=180,mutate=True)
