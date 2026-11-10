@@ -1,3 +1,5 @@
 # Board packages will be added after ECC and hardware ABI validation.
 
 source "$BR2_EXTERNAL_WEBSDR_PATH/package/websdr/Config.in"
+
+source "$BR2_EXTERNAL_WEBSDR_PATH/package/zynqplatform/Config.in"
