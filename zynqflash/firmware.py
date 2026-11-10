@@ -6,6 +6,21 @@ import tarfile
 from pathlib import Path
 from .manifest import ManifestError, sha256_file
 
+_STORAGE_PROFILE_FIELDS = ('ubi_bad_peb_reserve','ubi_bad_peb_reserve_evidence','ubi_layout_pebs')
+
+def _legacy_profile_matches(bundled, trusted):
+    """Allow Stage 15 packages to omit only Stage 16 UBI planning metadata."""
+    import copy
+    old=copy.deepcopy(bundled); expected=copy.deepcopy(trusted)
+    for value in (old,expected):
+        try: installation=value['storage']['nand']['installation']
+        except (KeyError,TypeError): return False
+        for key in _STORAGE_PROFILE_FIELDS:
+            if key in installation and installation[key]!=expected['storage']['nand']['installation'].get(key):
+                return False
+            installation.pop(key,None)
+    return old==expected
+
 def seal(directory, profile, variant, provenance):
     directory=Path(directory)
     (directory/'board-profile.json').write_text(json.dumps(profile.data,sort_keys=True,indent=2)+'\n')
@@ -35,7 +50,10 @@ def verify(directory, profile=None):
     if (data.get('storage_layout') or {}).get('data_volume') and 'data.ubifs' not in seen:
         raise ManifestError('firmware declares /data without a UBIFS volume image')
     bundled=json.loads((directory/'board-profile.json').read_text())
-    if profile and bundled!=profile.data: raise ManifestError('bundled profile differs from trusted local profile')
+    if profile and bundled!=profile.data:
+        legacy_storage=data.get('storage_layout') is None
+        if not legacy_storage or not _legacy_profile_matches(bundled,profile.data):
+            raise ManifestError('bundled profile differs from trusted local profile')
     if (directory/'storage-layout.json').is_file():
         storage=json.loads((directory/'storage-layout.json').read_text())
         if data.get('storage_layout')!=storage or storage.get('board_profile')!=data.get('board_profile'):
