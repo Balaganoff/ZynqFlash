@@ -122,6 +122,12 @@ def parser():
     storage.add_argument('--profile',default='antminer-s9-xc7010-v1.3')
     storage.add_argument('--data-size',default='auto',help='auto, none, or size such as 48M')
     storage.add_argument('--rootfs-image',help='measured rootfs.ubifs image used to reserve update headroom')
+    sdr=sub.add_parser('sdr',help='diagnose the original hardware IQ path or select an explicit source mode')
+    sdr_sub=sdr.add_subparsers(dest='sdr_command',required=True)
+    diag=sdr_sub.add_parser('diagnose',help='read-only hardware SDR readiness and IQ-path diagnostics')
+    diag.add_argument('--target',required=True);diag.add_argument('--profile',default='antminer-s9-xc7010-v1.3');diag.add_argument('--known-hosts');diag.add_argument('--identity')
+    mode=sdr_sub.add_parser('mode',help='select hardware (default) or explicitly compiled synthetic test source')
+    mode.add_argument('--target',required=True);mode.add_argument('--profile',default='antminer-s9-xc7010-v1.3');mode.add_argument('--known-hosts');mode.add_argument('--identity');mode.add_argument('--mode',choices=['hardware','test'],required=True);mode.add_argument('--apply',action='store_true')
     return p
 
 def execute(a):
@@ -140,6 +146,23 @@ def execute(a):
         layout=make_layout(pr,a.data_size,image_bytes)
         result={'profile':pr.board_id,'status':'V1.2 read-only; V1.3 writable only with explicit install','nand_geometry':pr.nand['geometry'],'mtd_partitions':pr.nand['partitions'],'rootfs_image_bytes_used_for_calculation':image_bytes,'storage_layout':layout}
         print(json.dumps(result,indent=2));return 0
+    if cmd=='sdr':
+        from .sdr import diagnose
+        ssh=connect(a)
+        pr=profile(a.profile)
+        if a.sdr_command=='diagnose':
+            print(json.dumps(diagnose(ssh,pr),indent=2));return 0
+        plan={'target':a.target,'profile':pr.board_id,'source_mode':a.mode,'apply':a.apply,'effect':'persist mode in /data and restart WebSDR' if a.apply else 'no changes; add --apply to persist'}
+        if not a.apply:
+            print(json.dumps(plan,indent=2));return 0
+        ssh.guard_write()
+        if a.mode=='test':
+            marker=ssh.run('test -f /usr/share/zynqflash/websdr-test-source && echo available || echo unavailable').strip()
+            if marker!='available':raise ValueError('test source is not explicitly compiled into this firmware')
+        script="set -eu; mkdir -p /data/config/zynqflash; printf '%s\\n' "+shlex.quote(a.mode)+" >/data/config/zynqflash/sdr-source.tmp; mv /data/config/zynqflash/sdr-source.tmp /data/config/zynqflash/sdr-source; /etc/init.d/S98websdr restart"
+        ssh.run(script,mutate=True)
+        plan['status']='source mode persisted and WebSDR restart requested'
+        print(json.dumps(plan,indent=2));return 0
     if cmd=='install':
         from .installer import run_install
         if a.json:
