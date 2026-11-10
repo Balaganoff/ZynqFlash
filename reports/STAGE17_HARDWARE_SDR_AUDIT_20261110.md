@@ -58,7 +58,7 @@ python3 zynqflash.py sdr diagnose --target 192.168.1.58 --profile antminer-s9-xc
 - V1.3 warm reboot: DHCP `.58`, SSH, safe module autoload, and WebSDR HTTP passed.
 - Rebuilt V1.3 SDR firmware package passed manifest/hash verification and included the expected kernel module, startup services, hostname and Device Tree phandle; this package was not flashed.
 - V1.3 WebSDR test source remains explicitly selected. Hardware source is not represented as tested.
-- CI workflow includes Python 3.10 and 3.12 for Stage 17 and DHCP tests; remote CI status must be checked after publishing these changes.
+- GitHub Actions run 98 passed on Python 3.10 and 3.12, including Stage 17, DHCP, CLI and installed-resource checks.
 
 ## Status by evidence level
 
