@@ -18,7 +18,20 @@ read1 /sys/class/misc/sdrdma/stats sdrdma_stats
 [ -e /dev/sdrdma-stream-ro ] && emit stream_ro_device present || emit stream_ro_device absent
 [ -e /dev/spidev0.0 ] && emit spi_device present || emit spi_device absent
 [ -e /usr/bin/websdr.bin ] && emit websdr_binary present || emit websdr_binary absent
-[ -r /sys/kernel/debug/clk/clk_summary ] && emit clock_summary available || emit clock_summary unavailable
+clk=/sys/kernel/debug/clk/clk_summary
+mounted_debugfs=0
+if [ ! -r "$clk" ] && ! grep -q ' /sys/kernel/debug debugfs ' /proc/mounts; then
+ mount -t debugfs debugfs /sys/kernel/debug 2>/dev/null && mounted_debugfs=1 || true
+fi
+if [ -r "$clk" ]; then
+ clock_rates=$(awk '$1 ~ /^fclk[0-3]$/ {printf "%s=%sHz(en=%s,hw=%s);",$1,$5,$2,$9}' "$clk")
+ emit clock_summary available
+ emit pl_fclk_rates "${clock_rates:-not reported}"
+else
+ emit clock_summary unavailable
+ emit pl_fclk_rates unavailable
+fi
+[ "$mounted_debugfs" -eq 0 ] || umount /sys/kernel/debug 2>/dev/null || true
 iio_names=''
 for d in /sys/bus/iio/devices/iio:device*; do
  [ -e "$d" ] || continue
@@ -72,7 +85,7 @@ def assess(raw: dict[str, str]) -> dict:
     return {
         'software': {'websdr_installed': app, 'configured_source': raw.get('configured_mode', 'unknown'), 'test_source_compiled': raw.get('test_source_compiled') == 'yes', 'test_source_active': test},
         'fpga': {'manager_state': raw.get('fpga_state', 'unknown'), 'manager_name': raw.get('fpga_name', 'unknown'), 'bitstream_identity': 'not exposed by this FPGA Manager interface'},
-        'linux_iq_path': {'device_tree_node': raw.get('dt_node'), 'platform_driver': raw.get('platform_driver'), 'driver_version': raw.get('driver_version'), 'safe_sdrdma_device': raw.get('sdrdma_device'), 'diagnostic_stream_device': raw.get('stream_ro_device'), 'spi_device': raw.get('spi_device'), 'irq_counters': irq, 'driver_counters': stats, 'transfer_model': 'PL-owned reserved-DDR buffers; not Linux DMAengine', 'clock_summary': raw.get('clock_summary'), 'iio_devices': raw.get('iio_devices', 'unknown')},
+        'linux_iq_path': {'device_tree_node': raw.get('dt_node'), 'platform_driver': raw.get('platform_driver'), 'driver_version': raw.get('driver_version'), 'safe_sdrdma_device': raw.get('sdrdma_device'), 'diagnostic_stream_device': raw.get('stream_ro_device'), 'spi_device': raw.get('spi_device'), 'irq_counters': irq, 'driver_counters': stats, 'transfer_model': 'PL-owned reserved-DDR buffers; not Linux DMAengine', 'clock_summary': raw.get('clock_summary'), 'ps_to_pl_fclk_rates': raw.get('pl_fclk_rates', 'unknown'), 'iio_devices': raw.get('iio_devices', 'unknown')},
         'assessment': {'software_present': app, 'fpga_driver_path_structurally_ready': bool(fpga_operating and driver and raw.get('dt_node') == 'present'), 'irq_activity_observed': irq_seen, 'iq_frames_captured': frames, 'iq_transfer_confirmed': frames > 0, 'rf_reception_confirmed': False, 'external_sdr_adc_confirmed': False, 'blockers': blockers},
     }
 
