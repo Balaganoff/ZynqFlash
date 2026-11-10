@@ -132,19 +132,22 @@ mount -t tmpfs -o size=16m,nosuid,nodev tmpfs /var/cache || true
         recovery_meta=firmware.verify(maintenance)
         if recovery_meta.get('board_profile')!=profile.board_id:
             raise ValueError('qualified recovery image is for another hardware profile')
-        for name in ['recovery.itb','recovery.cpio.gz']:
-            shutil.copyfile(maintenance/name,package/name)
+        shutil.copyfile(maintenance/'recovery.cpio.gz',package/'recovery.cpio.gz')
     else:
         # A separate sanitized initramfs is the SD/U-Boot recovery route.
         from .initramfs import create as create_initramfs
         ram_init = b"#!/bin/sh\nmount -t devtmpfs devtmpfs /dev\nmount -t proc proc /proc\nmount -t sysfs sysfs /sys\nmkdir -p /run\nmount -t tmpfs tmpfs /run\necho ZYNQFLASH_RAM_READY > /run/zynqflash-state\nexec /sbin/init\n"
         create_initramfs(tree, package/'recovery.cpio.gz', {'init':('file',0o755,ram_init)})
         # create_initramfs normally supplies an init symlink; replace it for recovery.
-        shutil.copyfile(package/'system.dtb',output/'recovery.dtb')
-        run('fdtput','-t','s',output/'recovery.dtb','/chosen','bootargs','console=ttyPS0,115200 root=/dev/ram0 rdinit=/init')
-        its=output/'recovery.its'
-        its.write_text('/dts-v1/; / { description="ZynqFlash RAM recovery"; #address-cells=<1>; images { k { data=/incbin/("package/zImage"); type="kernel"; arch="arm"; os="linux"; compression="none"; load=<0x00200000>; entry=<0x00200000>; hash { algo="sha256"; }; }; f { data=/incbin/("recovery.dtb"); type="flat_dt"; arch="arm"; compression="none"; hash { algo="sha256"; }; }; r { data=/incbin/("package/recovery.cpio.gz"); type="ramdisk"; arch="arm"; os="linux"; compression="none"; hash { algo="sha256"; }; }; }; configurations { default="ram"; ram { kernel="k"; fdt="f"; ramdisk="r"; }; }; };\n')
-        run('mkimage','-f',its,package/'recovery.itb')
+    # Always construct the RAM FIT with the profile-transformed DTB. Reusing a
+    # Stage 15 SDR FIT here would boot the obsolete split NAND partition map.
+    recovery_dtb=package/'recovery.dtb'
+    shutil.copyfile(package/'system.dtb',recovery_dtb)
+    run('fdtput','-t','s',recovery_dtb,'/chosen','bootargs','console=ttyPS0,115200 root=/dev/ram0 rdinit=/init')
+    its=package/'recovery.its'
+    kernel=(package/'zImage').resolve().as_posix();dtb_path=recovery_dtb.resolve().as_posix();ramdisk=(package/'recovery.cpio.gz').resolve().as_posix()
+    its.write_text('/dts-v1/; / { description="ZynqFlash RAM recovery"; #address-cells=<1>; images { k { data=/incbin/("'+kernel+'"); type="kernel"; arch="arm"; os="linux"; compression="none"; load=<0x00200000>; entry=<0x00200000>; hash { algo="sha256"; }; }; f { data=/incbin/("'+dtb_path+'"); type="flat_dt"; arch="arm"; compression="none"; hash { algo="sha256"; }; }; r { data=/incbin/("'+ramdisk+'"); type="ramdisk"; arch="arm"; os="linux"; compression="none"; hash { algo="sha256"; }; }; }; configurations { default="ram"; ram { kernel="k"; fdt="f"; ramdisk="r"; }; }; };\n')
+    run('mkimage','-f',its,package/'recovery.itb')
     provenance={'buildroot_config_sha256':sha256_file(package/'buildroot.config'),'reused_existing_build':bool(not config and reuse),'configured_source':str(cfg.relative_to(ROOT)) if cfg.is_relative_to(ROOT) else str(cfg),'kernel_sha256':sha256_file(z),'rf_validated':False,'data_size_request':data_size}
     firmware.seal(package,profile,variant,provenance);firmware.verify(package,profile)
     dest=output/(profile.board_id+'-'+variant+'.pkg');firmware.archive(package,dest)
