@@ -1,0 +1,20 @@
+#!/bin/sh
+
+PIDFILE=/run/zynqplatform.pid
+
+case "$1" in
+  start)
+    [ -x /usr/bin/python3 ] || exit 0
+    start-stop-daemon -S -b -m -p "$PIDFILE" -x /usr/bin/python3 -- -m zynqplatform.daemon
+    ;;
+  stop)
+    start-stop-daemon -K -p "$PIDFILE" -R TERM/5/KILL/1
+    rm -f "$PIDFILE" /run/zynqplatform.sock
+    ;;
+  restart|reload)
+    "$0" stop
+    "$0" start
+    ;;
+  *) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac
+exit 0
