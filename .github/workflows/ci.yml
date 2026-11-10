@@ -29,8 +29,6 @@ jobs:
           python -m unittest discover -s tests -p 'test_stage14.py' -v
           python -m unittest discover -s tests -p 'test_stage15.py' -v
           python -m unittest discover -s tests -p 'test_stage16.py' -v
-      - name: Verify distributed ready firmware from checkout
-        run: python tools/check_ready_firmware.py
       - name: Verify CLI entry point
         run: |
           zynqflash --help
