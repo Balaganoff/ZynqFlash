@@ -12,7 +12,7 @@ class Stage17Tests(unittest.TestCase):
     def test_hardware_readiness_requires_original_driver_and_iq_activity(self):
         result = assess({'websdr_binary': 'present', 'fpga_state': 'operating',
                          'platform_driver': 'bound', 'sdrdma_device': 'present',
-                         'dt_node': 'present', 'test_source_active': '0',
+                         'dt_node': 'present', 'test_source_active': '0', 'test_source_compiled': 'no',
                          'sdr_irqs': '53:1'})
         self.assertTrue(result['assessment']['fpga_driver_path_structurally_ready'])
         self.assertTrue(result['assessment']['irq_activity_observed'])
@@ -22,7 +22,7 @@ class Stage17Tests(unittest.TestCase):
     def test_synthetic_or_missing_path_fails_closed(self):
         result = assess({'websdr_binary': 'present', 'fpga_state': 'operating',
                          'platform_driver': 'unbound', 'sdrdma_device': 'absent',
-                         'dt_node': 'present', 'test_source_active': '1',
+                         'dt_node': 'present', 'test_source_active': '1', 'test_source_compiled': 'yes',
                          'sdr_irqs': 'none'})
         self.assertFalse(result['assessment']['fpga_driver_path_structurally_ready'])
         self.assertFalse(result['assessment']['iq_transfer_confirmed'])
