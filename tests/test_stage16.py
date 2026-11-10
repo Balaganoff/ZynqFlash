@@ -1,6 +1,8 @@
 import hashlib
 import json
-import subprocess
+import contextlib
+import io
+import shutil
 import sys
 import tempfile
 import unittest
@@ -18,6 +20,7 @@ from zynqflash.platform.transceiver import TransceiverController
 from zynqflash.profile import BoardProfile
 from zynqflash.storage import apply_profile_partitions, make_layout, parse_data_size, validate_dtb_partitions
 from zynqplatform.events import record_event
+from zynqflash.cli import main as cli_main
 
 
 class RegistryTests(unittest.TestCase):
@@ -68,6 +71,8 @@ class StorageLayoutTests(unittest.TestCase):
         self.assertEqual(layout["partition_pebs"], 1785)
         self.assertNotEqual(layout["mtd_size_bytes"], make_layout(self.v13, "48M", 46_346_240)["mtd_size_bytes"])
 
+    @unittest.skipUnless(shutil.which("dtc") and shutil.which("fdtput") and shutil.which("fdtget"),
+                         "requires device-tree compiler tools")
     def test_v13_cached_dtb_matches_profile_partition_map(self):
         dtb = ROOT / "build/stage13/nand-install/nand-system.dtb"
         labels = validate_dtb_partitions(self.v13, dtb)
@@ -183,17 +188,21 @@ class ServiceTests(unittest.TestCase):
             self.assertTrue(status["does_not_probe_i2c_addresses"])
 
     def test_cli_mock_actions_and_physical_guard(self):
-        ok = subprocess.run([sys.executable, str(ROOT / "zynqflash.py"), "hardware", "--mock", "--gpio-write", "4=1"], capture_output=True, text=True)
-        self.assertEqual(ok.returncode, 0, ok.stderr)
-        self.assertIn('"simulated": true', ok.stdout)
-        denied = subprocess.run([sys.executable, str(ROOT / "zynqflash.py"), "hardware", "--gpio-write", "15=1"], capture_output=True, text=True)
-        self.assertEqual(denied.returncode, 2)
-        self.assertIn("not electrically qualified", denied.stderr)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(cli_main(["hardware", "--mock", "--gpio-write", "4=1"]), 0)
+        self.assertIn('"simulated": true', out.getvalue())
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(cli_main(["hardware", "--gpio-write", "15=1"]), 2)
+        self.assertIn("not electrically qualified", err.getvalue())
 
     def test_cli_help_and_radio_tx_denial(self):
         for command in ["configure", "hardware", "fpga", "radio", "storage"]:
-            result = subprocess.run([sys.executable, str(ROOT / "zynqflash.py"), command, "--help"], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            with contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit) as result:
+                    cli_main([command, "--help"])
+            self.assertEqual(result.exception.code, 0)
         radio = TransceiverController()
         with self.assertRaisesRegex(RuntimeError, "TX is disabled"):
             radio.request_tx(True)
