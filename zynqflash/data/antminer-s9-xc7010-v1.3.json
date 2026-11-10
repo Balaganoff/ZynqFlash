@@ -110,6 +110,9 @@
         "ubi_volume": "rootfs",
         "ubi_initial_mib": 130,
         "max_lebs": 1152,
+        "ubi_bad_peb_reserve": 40,
+        "ubi_bad_peb_reserve_evidence": "Observed on V1.3: UBI reserved 40 PEB for bad-block handling; geometry checked 2026-11-10",
+        "ubi_layout_pebs": 2,
         "bbt_policy": "preserve tail; NAND_SKIP_BBTSCAN; ECC-aware main-area writes only",
         "slots": {
           "kernel": {
