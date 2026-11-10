@@ -15,6 +15,7 @@ COMPONENTS = {
     'diagnostics': ('BR2_PACKAGE_STRACE', 'BR2_PACKAGE_ETHTOOL'),
     'nand': ('BR2_PACKAGE_MTD',),
     'busybox': ('BR2_PACKAGE_BUSYBOX',),
+    'websdr-test-source': ('BR2_PACKAGE_WEBSDR_TEST_SOURCE',),
 }
 
 def select(source, destination, components):
