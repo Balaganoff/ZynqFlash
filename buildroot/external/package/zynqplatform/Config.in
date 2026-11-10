@@ -1,0 +1,8 @@
+config BR2_PACKAGE_ZYNQPLATFORM
+	bool "ZynqFlash hardware platform service"
+	depends on BR2_PACKAGE_PYTHON3
+	select BR2_PACKAGE_PYTHON_PERIPHERY
+	help
+	  Install the Stage 16 read-only status service and Python peripheral API.
+	  Hardware routes remain disabled unless the selected board profile marks
+	  them electrically qualified. Mock devices are available for tests.
