@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shlex
 import tempfile
+import re
 import time
 from pathlib import Path
 from .. import backup,firmware
@@ -83,7 +84,7 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
         off=slot['offset_bytes']-m['offset'];n=image.stat().st_size
         digest=ssh.run(f'nanddump -q --bb=skipbad -s {off} -l {n} /dev/{m["device"]} | head -c {n} | sha256sum',timeout=120).split()[0]
         if digest!=sha256_file(image):raise FlashError('required existing bootstrap slot mismatch; use a qualified RAM installer')
-    plan={'profile':profile.board_id,'variant':data['variant'],'root_partition':profile.nand['installation']['root_partition'],'slots':profile.nand['installation']['slots'],'boot_chain':'preserved','apply':apply}
+    plan={'profile':profile.board_id,'variant':data['variant'],'root_partition':profile.nand['installation']['root_partition'],'storage_layout':data.get('storage_layout'),'slots':profile.nand['installation']['slots'],'boot_chain':'preserved','apply':apply}
     journal(log,'preflight',plan=plan,inventory=info)
     if not apply:return plan
     ssh.guard_write();enter_ram(ssh);info=require_ram(ssh);measured=qualify(profile,info)
@@ -93,7 +94,23 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
     if not saved['whole_nand_covered'] and profile.board_id.endswith('v1.3'):raise FlashError('NAND backup incomplete')
     for dev,m in saved['bad_block_maps'].items():
         if m['bad_blocks'] is None:raise FlashError('bad-block map unavailable')
+    post={m['device']:m for m in saved.get('post_read_inventory',{}).get('mtd',[])}
+    for m in saved['inventory'].get('mtd',[]):
+        measured_post=post.get(m['device'])
+        if measured_post is None or measured_post.get('ecc_failures') is None:
+            raise FlashError('NAND ECC status unavailable for '+m['device'])
+        if measured_post['ecc_failures']:
+            raise FlashError('uncorrectable NAND ECC errors on '+m['device'])
+    root_name=profile.nand['installation']['root_partition']
+    root_dev=next(m['device'] for m in saved['inventory']['mtd'] if m['name']==root_name)
+    if len(saved['bad_block_maps'][root_dev]['bad_blocks'])>int(profile.nand['installation'].get('ubi_bad_peb_reserve',40)):
+        raise FlashError('root UBI bad blocks exceed the profile reserve')
+    journal(log,'nand_health_checked',ecc_failures=0,
+            corrected_bits={dev:row.get('corrected_bits') for dev,row in post.items()},
+            bad_blocks={dev:len(row['bad_blocks']) for dev,row in saved['bad_block_maps'].items()})
     install=profile.nand['installation'];root=measured[install['root_partition']]
+    from ..storage import validate_live_mtd
+    validate_live_mtd(profile,info)
     # Fixed-offset kernel/DTB slots cannot silently shift through a bad block.
     for name,slot in install['slots'].items():
         m=measured[slot['partition']];relative=slot['offset_bytes']-m['offset'];end=relative+slot['capacity_bytes']
@@ -101,10 +118,73 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
     if not root['flags']&0x400:raise FlashError('root MTD is read-only')
     ssh.run('mkdir -p /run/zynqflash; chmod 700 /run/zynqflash',mutate=True)
     ssh.upload(Path(directory)/'rootfs.ubi','/run/zynqflash/rootfs.ubi')
+    ssh.upload(Path(directory)/'rootfs.ubifs','/run/zynqflash/rootfs.ubifs')
+    storage=data.get('storage_layout') or {}
+    data_volume=storage.get('data_volume')
     journal(log,'backup_verified',path=str(backup_dir))
     try:
-        ssh.run(f'ubiformat /dev/{root["device"]} -y -q -s {root["writesize"]} -O {profile.nand["ubi_geometry_observed"]["vid_header_offset"]} -f /run/zynqflash/rootfs.ubi',timeout=600,mutate=True)
-        journal(log,'root_formatted')
+        # Attach first and update only rootfs whenever volume geometry matches.
+        # The data volume is never supplied to ubiupdatevol.
+        device_index=root['device'][3:]
+        ssh.run(f'ubiattach /dev/ubi_ctrl -m {device_index} -O {profile.nand["ubi_geometry_observed"]["vid_header_offset"]}',timeout=120,mutate=True,check=False)
+        def volume_bytes(name):
+            out=ssh.run('ubinfo -d 0 -N '+name,timeout=30,check=False)
+            match=re.search(r'Size:\s*[0-9,]+ LEBs?\s*\(([0-9,]+) bytes\b',out)
+            return int(match.group(1).replace(',','')) if match else None
+        old_root_bytes=volume_bytes('rootfs')
+        old_data_bytes=volume_bytes('data')
+        data_source=ssh.run('if [ -d /data ]; then cd /data && find . -type f ! -name .zynqflash-data-v1 -exec sha256sum {} \\; | sort; else true; fi',timeout=120)
+        image_bytes=Path(directory,'rootfs.ubifs').stat().st_size
+        wanted_data_bytes=data_volume['volume_bytes'] if data_volume else None
+        wanted_root_bytes=int(storage.get('rootfs_volume_bytes',0))
+        inplace=(old_root_bytes is not None and old_root_bytes>=max(image_bytes,wanted_root_bytes) and
+                 ((wanted_data_bytes is not None and old_data_bytes==wanted_data_bytes) or
+                  (wanted_data_bytes is None and old_data_bytes is not None) or
+                  (wanted_data_bytes is None and old_data_bytes is None)))
+        if inplace:
+            ssh.run('ubiupdatevol /dev/ubi0_0 /run/zynqflash/rootfs.ubifs',timeout=600,mutate=True)
+            if old_data_bytes is not None:
+                checked=ssh.run('mkdir -p /mnt/zynqflash-data; mount -t ubifs ubi0:data /mnt/zynqflash-data; cd /mnt/zynqflash-data && find . -type f ! -name .zynqflash-data-v1 -exec sha256sum {} \\; | sort',timeout=120,mutate=True)
+                ssh.run('umount /mnt/zynqflash-data',mutate=True)
+                if checked!=data_source:raise FlashError('persistent /data integrity changed during rootfs-only update')
+                journal(log,'data_integrity_verified',files=sum(1 for line in checked.splitlines() if line.strip()))
+            journal(log,'root_volume_updated',data_volume_preserved=old_data_bytes is not None,
+                    data_volume_bytes=old_data_bytes)
+        else:
+            if old_root_bytes is not None:
+                ssh.run('ubidetach /dev/ubi_ctrl -d 0',timeout=60,mutate=True)
+            # The RAM installer carries a byte-for-byte copy of mounted /data.
+            # Hash it before any format, then restore and compare after attach.
+            if not data_volume and data_source.strip():
+                raise FlashError('package disables /data but user data exists; refusing destructive layout change')
+            if data_volume:
+                used=ssh.run('if [ -d /data ]; then du -sk /data | cut -f1; else echo 0; fi',timeout=30).strip()
+                if int(used or 0)*1024 > data_volume['volume_bytes']*9//10:
+                    raise FlashError('existing /data exceeds safe capacity of requested size')
+            ssh.run(f'ubiformat /dev/{root["device"]} -y -q -s {root["writesize"]} -O {profile.nand["ubi_geometry_observed"]["vid_header_offset"]} -f /run/zynqflash/rootfs.ubi',timeout=600,mutate=True)
+            journal(log,'root_ubi_recreated',data_migration=bool(data_volume),old_data_volume_bytes=old_data_bytes)
+            ssh.run(f'ubiattach /dev/ubi_ctrl -m {device_index} -O {profile.nand["ubi_geometry_observed"]["vid_header_offset"]}',timeout=120,mutate=True)
+            if data_volume:
+                migration='''set -e
+mkdir -p /mnt/zynqflash-data
+mount -t ubifs ubi0:data /mnt/zynqflash-data
+d=/mnt/zynqflash-data
+mkdir -p "$d/config/zynqflash" "$d/websdr" "$d/profiles" "$d/bookmarks" "$d/apps" "$d/hardware" "$d/radio" "$d/events"
+if [ -d /data ]; then cp -a /data/. "$d/"; fi
+sync
+'''
+                ssh.run(migration,timeout=180,mutate=True)
+                restored=ssh.run('cd /mnt/zynqflash-data && find . -type f ! -name .zynqflash-data-v1 -exec sha256sum {} \\; | sort',timeout=120)
+                if restored!=data_source:
+                    raise FlashError('persistent data file integrity mismatch after migration')
+                journal(log,'data_migration_verified',files=sum(1 for line in data_source.splitlines() if line.strip()))
+                legacy='set -e; d=/mnt/zynqflash-data; if [ ! -e "$d/.zynqflash-data-v1" ]; then [ ! -d /etc/websdr ] || { [ -n "$(ls -A "$d/websdr" 2>/dev/null)" ] || cp -a /etc/websdr/. "$d/websdr/"; }; [ ! -d /etc/zynqflash/user ] || { [ -n "$(ls -A "$d/config/zynqflash" 2>/dev/null)" ] || cp -a /etc/zynqflash/user/. "$d/config/zynqflash/"; }; : > "$d/.zynqflash-data-v1"; fi; sync'
+                ssh.run(legacy,timeout=120,mutate=True)
+                ssh.run('umount /mnt/zynqflash-data',mutate=True)
+        # Volume readback hashes the actual rootfs payload, independently of /data.
+        digest=ssh.run(f'head -c {Path(directory,"rootfs.ubifs").stat().st_size} /dev/ubi0_0 | sha256sum',timeout=120).split()[0]
+        if digest!=sha256_file(Path(directory)/'rootfs.ubifs'):raise FlashError('UBIFS logical volume readback hash mismatch')
+        journal(log,'ubifs_readback_ok',sha256=digest)
         for name,slot in install['slots'].items():
             if slot.get('preserve_existing'):
                 journal(log,'slot_preserved',slot=name)
@@ -112,7 +192,6 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
             m=measured[slot['partition']]
             write_slot(ssh,m,slot['offset_bytes']-m['offset'],Path(directory)/slot['artifact'],'/run/zynqflash/'+slot['artifact'])
             journal(log,'slot_readback_ok',slot=name)
-        ssh.run(f'ubiattach /dev/ubi_ctrl -m {root["device"][3:]} -O {profile.nand["ubi_geometry_observed"]["vid_header_offset"]}',timeout=120,mutate=True)
         row=next(r for r in data['artifacts'] if r['file']=='rootfs.ubifs')
         digest=ssh.run(f'head -c {row["size_bytes"]} /dev/ubi0_0 | sha256sum',timeout=120).split()[0]
         if digest!=row['sha256']:raise FlashError('UBIFS logical volume readback hash mismatch')
@@ -128,10 +207,20 @@ cp -a /root/.ssh/. "$r/root/.ssh/"
 chmod 700 "$r/root/.ssh"
 [ ! -f "$r/root/.ssh/authorized_keys" ] || chmod 600 "$r/root/.ssh/authorized_keys"
 cp /etc/network/interfaces "$r/etc/network/interfaces"
-[ ! -d /etc/zynqflash/user ] || cp -a /etc/zynqflash/user "$r/etc/zynqflash/"
 '''
-        if data['variant']=='sdr':script+='''
+        if data['variant']=='sdr' and not data_volume:script+='''
 if [ -d /etc/websdr ]; then cp -a /etc/websdr/. "$r/etc/websdr/"; fi
+'''
+        if data_volume:script+='''
+mkdir -p "$r/etc/init.d"
+rm -rf "$r/etc/websdr"
+ln -s /data/websdr "$r/etc/websdr"
+mkdir -p "$r/etc/zynqflash"
+rm -rf "$r/etc/zynqflash/user"
+ln -s /data/config/zynqflash "$r/etc/zynqflash/user"
+'''
+        else:script+='''
+[ ! -d /etc/zynqflash/user ] || cp -a /etc/zynqflash/user "$r/etc/zynqflash/"
 '''
         script+='''
 sync
@@ -157,7 +246,7 @@ def restore(ssh,profile,directory,*,log=None,audit_tool=None):
     if saved['board_profile']!=profile.board_id:raise FlashError('recovery profile mismatch')
     info=inspect(ssh)
     if info.get('root_type') not in {'tmpfs','rootfs'} or info.get('ram_state')!='ZYNQFLASH_RAM_READY':raise FlashError('recovery requires RAM root')
-    ssh.run('umount /mnt/zynqflash-root 2>/dev/null || true; ubidetach /dev/ubi_ctrl -d 0 2>/dev/null || true; rm -f /run/zynqflash/rootfs.ubi',mutate=True)
+    ssh.run('umount /mnt/zynqflash-data 2>/dev/null || true; umount /mnt/zynqflash-root 2>/dev/null || true; ubidetach /dev/ubi_ctrl -d 0 2>/dev/null || true; rm -f /run/zynqflash/rootfs.ubi',mutate=True)
     info=require_ram(ssh);measured=qualify(profile,info);install=profile.nand['installation']
     for row in saved['files']:
         if 'mtd' not in row:continue
@@ -175,7 +264,7 @@ def restore(ssh,profile,directory,*,log=None,audit_tool=None):
     for m in measured.values():
         report=ssh.run('/run/zynqflash-badblocks /dev/'+m['device'],timeout=120)
         if not report.rstrip().endswith('bad_blocks=0'):raise FlashError('current bad-block map differs; automatic recovery refused')
-    ssh.run('umount /mnt/zynqflash-root 2>/dev/null || true; ubidetach /dev/ubi_ctrl -d 0 2>/dev/null || true; mkdir -p /run/zynqflash',mutate=True)
+    ssh.run('umount /mnt/zynqflash-data 2>/dev/null || true; umount /mnt/zynqflash-root 2>/dev/null || true; ubidetach /dev/ubi_ctrl -d 0 2>/dev/null || true; mkdir -p /run/zynqflash',mutate=True)
     with tempfile.TemporaryDirectory() as tmp:
         name=install['root_partition'];m=measured[name];row=next(r for r in saved['files'] if r.get('mtd',{}).get('name')==name)
         main=Path(tmp)/'root-main.bin';backup.main_area(directory,row,main)
