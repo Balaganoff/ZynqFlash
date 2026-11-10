@@ -56,3 +56,7 @@ Detailed UART traces, NAND backups, transaction records, access files, and
 original rootfs are local and excluded from Git. Relevant paths include
 `build/stage15/stock-to-linux/`, `build/stage15/stock-to-sdr/`,
 `backups/stage15/`, and `logs/stage15-*.bin`. Never publish these directories.
+
+## Final local verification for this branch update
+
+The workspace passed all 50 Python tests and root/install/recover help checks. The optional Python/MQTT ARM executables ran under QEMU. CI run 42780388176 passed the preceding feature commit on Python 3.10/3.12 and verified every distributed firmware chunk; the documentation and bounded recovery/pipeline maintenance changes in the current branch head are being checked by the new push run.
