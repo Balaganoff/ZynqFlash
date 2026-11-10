@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "profiles": {
+    "boot-integrated-base": {
+      "title": "Factory/installed boot-integrated PL image",
+      "boards": [
+        "antminer-s9-xc7010-v1.2",
+        "antminer-s9-xc7010-v1.3"
+      ],
+      "state": "boot-integrated",
+      "bitstream": null,
+      "sha256": null,
+      "hdl": null,
+      "constraints": null,
+      "vivado_version": null,
+      "resources": "Not reconstructed from source; retain the NAND/BOOT.BIN image.",
+      "device_tree_overlays": [],
+      "manager_load_allowed": false,
+      "reason": "No matching signed/local bitstream and resource map are available."
+    },
+    "hdmi-hatboard-not-qualified": {
+      "title": "Kcctech Antminer S9 HatBoard HDMI candidate",
+      "boards": [
+        "antminer-s9-xc7010-v1.2",
+        "antminer-s9-xc7010-v1.3"
+      ],
+      "state": "requires-hardware",
+      "bitstream": null,
+      "sha256": null,
+      "hdl": "fpga/hdmi_diag/rtl/hdmi_timing.sv",
+      "constraints": "fpga/hdmi_diag/constraints/README.md",
+      "vivado_version": null,
+      "resources": "8 PL pins for TMDS per upstream README; exact constraints not qualified.",
+      "device_tree_overlays": [],
+      "manager_load_allowed": false,
+      "reason": "HatBoard absent; its README requires MIO37/38 removal/rewire, MIO39 rewire, 12 V input and a 2.5 V PS bank reference.",
+      "features": [
+        "hdmi-hatboard"
+      ]
+    },
+    "sdr-rx-pending-adc": {
+      "title": "SDR RX hardware path",
+      "boards": [
+        "antminer-s9-xc7010-v1.2",
+        "antminer-s9-xc7010-v1.3"
+      ],
+      "state": "requires-adc",
+      "bitstream": null,
+      "sha256": null,
+      "hdl": null,
+      "constraints": null,
+      "vivado_version": null,
+      "resources": "PL/DDR/DMA map unresolved for a physical ADC path.",
+      "device_tree_overlays": [],
+      "manager_load_allowed": false,
+      "reason": "No physical ADC/sample clock is installed or qualified; SOFTWARE TEST SOURCE remains simulation only.",
+      "features": [
+        "sdr-rx"
+      ]
+    },
+    "transceiver-safe-shell": {
+      "title": "Future HF transceiver safe-state shell",
+      "boards": [
+        "antminer-s9-xc7010-v1.2",
+        "antminer-s9-xc7010-v1.3"
+      ],
+      "state": "simulation-only",
+      "bitstream": null,
+      "sha256": null,
+      "hdl": null,
+      "constraints": null,
+      "vivado_version": null,
+      "resources": "No PL resources claimed; TX remains disabled.",
+      "device_tree_overlays": [],
+      "manager_load_allowed": false,
+      "reason": "No RF chain, PTT interlock, filter/PA controls or protection sensors are qualified."
+    }
+  }
+}
