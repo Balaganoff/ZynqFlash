@@ -39,14 +39,29 @@ def qualify(profile, info):
     if not mem['runtime_memtotal_kib_min']<=kib<=mem['runtime_memtotal_kib_max']: raise ProfileError('measured RAM does not match profile')
     measured={m['name']:m for m in info['mtd']}
     if len(measured)!=len(info['mtd']): raise ProfileError('duplicate MTD labels')
-    for name,part in profile.nand['partitions'].items():
-        # V1.2 historical tail is deliberately outside exposed partitions.
-        if name=='reserved-tail' and name not in measured: continue
-        if name not in measured: raise ProfileError('missing physical MTD partition '+name)
-        m=measured[name]
-        for key,want in [('offset',part['offset_bytes']),('size',part['size_bytes']),('erasesize',g['eraseblock_bytes']),('writesize',g['page_data_bytes']),('oobsize',g['oob_bytes'])]:
-            if m[key]!=want: raise ProfileError(f'{name}: measured {key}={m[key]} differs from profile {want}')
-        ecc=profile.nand['ecc']
+    layouts=[('current',profile.nand['partitions'])]
+    layouts.extend((name,parts) for name,parts in profile.nand.get('legacy_partitions',{}).items())
+    candidates=[]
+    for layout_name,parts in layouts:
+        expected=set(parts)
+        # V1.2 historical tail is outside its Linux MTD table.
+        if profile.board_id.endswith('v1.2'):expected.discard('reserved-tail')
+        if set(measured)!=expected:continue
+        valid=True
+        for name,part in parts.items():
+            if name not in measured:continue
+            m=measured[name]
+            for key,want in [('offset',part['offset_bytes']),('size',part['size_bytes']),('erasesize',g['eraseblock_bytes']),('writesize',g['page_data_bytes']),('oobsize',g['oob_bytes'])]:
+                if m[key]!=want:valid=False;break
+            if not valid:break
+        if valid:candidates.append((layout_name,parts))
+    if len(candidates)!=1:
+        raise ProfileError('measured MTD names, offsets or sizes do not match a supported board layout')
+    layout_name,parts=candidates[0]
+    for name in parts:
+        if name not in measured:continue
+        m=measured[name];ecc=profile.nand['ecc']
         if m['ecc_strength']!=ecc['strength_bits'] or m['ecc_step_size']!=ecc['step_bytes']: raise ProfileError('measured ECC geometry mismatch')
         if m['ecc_failures']: raise ProfileError('uncorrectable ECC failures recorded on '+name)
+    info['partition_layout']=layout_name
     return measured
