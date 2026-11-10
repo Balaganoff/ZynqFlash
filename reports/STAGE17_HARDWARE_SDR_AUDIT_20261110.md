@@ -60,6 +60,7 @@ python3 zynqflash.py sdr diagnose --target 192.168.1.58 --profile antminer-s9-xc
 - Rebuilt V1.3 SDR firmware package passed manifest/hash verification and included the expected kernel module, startup services, hostname and Device Tree phandle; this package was not flashed.
 - V1.3 WebSDR test source remains explicitly selected. Hardware source is not represented as tested.
 - GitHub Actions run 98 passed on Python 3.10 and 3.12, including Stage 17, DHCP, CLI and installed-resource checks.
+- GitHub Actions run 112 passed on Python 3.10 and 3.12 after the v0711 profile, overlay, and test were added.
 
 ## Status by evidence level
 
