@@ -1,0 +1,38 @@
+import unittest
+
+from zynqflash.cli import parser
+from zynqflash.sdr import assess, parse_probe
+
+
+class Stage17Tests(unittest.TestCase):
+    def test_probe_parser_preserves_values(self):
+        self.assertEqual(parse_probe('fpga_state=operating\nsdr_irqs=53:0,54:3\n'),
+                         {'fpga_state': 'operating', 'sdr_irqs': '53:0,54:3'})
+
+    def test_hardware_readiness_requires_original_driver_and_iq_activity(self):
+        result = assess({'websdr_binary': 'present', 'fpga_state': 'operating',
+                         'platform_driver': 'bound', 'sdrdma_device': 'present',
+                         'dt_node': 'present', 'test_source_active': '0',
+                         'sdr_irqs': '53:1'})
+        self.assertTrue(result['assessment']['fpga_driver_path_structurally_ready'])
+        self.assertTrue(result['assessment']['irq_activity_observed'])
+        self.assertFalse(result['assessment']['iq_transfer_confirmed'])
+        self.assertFalse(result['assessment']['rf_reception_confirmed'])
+
+    def test_synthetic_or_missing_path_fails_closed(self):
+        result = assess({'websdr_binary': 'present', 'fpga_state': 'operating',
+                         'platform_driver': 'unbound', 'sdrdma_device': 'absent',
+                         'dt_node': 'present', 'test_source_active': '1',
+                         'sdr_irqs': 'none'})
+        self.assertFalse(result['assessment']['fpga_driver_path_structurally_ready'])
+        self.assertFalse(result['assessment']['iq_transfer_confirmed'])
+        self.assertTrue(any('synthetic test source' in x for x in result['assessment']['blockers']))
+
+    def test_sdr_diagnose_help_is_exposed(self):
+        args = parser().parse_args(['sdr', 'diagnose', '--target', '192.0.2.1'])
+        self.assertEqual(args.command, 'sdr')
+        self.assertEqual(args.sdr_command, 'diagnose')
+
+
+if __name__ == '__main__':
+    unittest.main()
