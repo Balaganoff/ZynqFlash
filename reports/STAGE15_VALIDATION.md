@@ -59,4 +59,4 @@ original rootfs are local and excluded from Git. Relevant paths include
 
 ## Final local verification for this branch update
 
-The workspace passed all 50 Python tests and root/install/recover help checks. The optional Python/MQTT ARM executables ran under QEMU. CI run 42780388176 passed the preceding feature commit on Python 3.10/3.12 and verified every distributed firmware chunk; the documentation and bounded recovery/pipeline maintenance changes in the current branch head are being checked by the new push run.
+The workspace passed all 50 Python tests and root/install/recover help checks. The optional Python/MQTT ARM executables ran under QEMU. CI run 42780388176 passed the preceding feature commit on Python 3.10/3.12 and verified every distributed firmware chunk; the documentation and bounded recovery/pipeline maintenance changes in the current branch head passed CI run 42786163650 on Python 3.10 and 3.12.
