@@ -1,4 +1,10 @@
-# ZynqFlash operational guide
+# ZynqFlash platform and operations
+
+ZynqFlash provides Linux and SDR systems for supported Zynq-7010 platforms.
+An existing stock NAND system is a supported installation starting point:
+the qualified UART/U-Boot path loads ZynqFlash's own RAM installer and writes
+the selected Linux or SDR package. The user-facing product flow is not a
+factory mining firmware restore.
 
 ## Components
 
@@ -8,7 +14,7 @@ streams, and enforces protected targets. `profile.py` validates geometry and
 partition alignment. `builder.py` configures Buildroot and creates profile-bound
 software artifacts. `firmware.py` seals/checks/extracts firmware packages.
 `backup.py` acquires/checks NAND and SD. `engines/nand.py` performs RAM migration,
-physical writes, readback and rollback. `recovery.py` restores checked backups
+physical writes, readback and rollback. `recovery.py` restores checked Linux/SDR snapshots
 or prepares SD/UART RAM recovery. `hardware/uart.py` retains read-only U-Boot
 audits. `resources/enter-ram.sh` implements the tested BusyBox PID 1 re-exec.
 Local JSONL transaction logs contain operations and outcomes, not credentials.
@@ -107,9 +113,14 @@ coverage gap instead of claiming a full chip capture. Expose a separately
 qualified read-only whole-chip/tail MTD for complete V1.2 archival acquisition.
 The reference target remains read-only; no helper is uploaded there.
 
-## Recovery
+## Linux/SDR and emergency recovery
 
-SSH restore of a complete checked backup's rootfs and profile boot slots:
+The recovery menu restores a checked ZynqFlash Linux/SDR snapshot or starts a
+RAM recovery environment over UART/SD. It does not offer a factory mining
+system restore. NAND acquisition remains available for disaster analysis and
+compatibility research; keep those dumps private and retain their manifests.
+
+SSH restore of a checked Linux/SDR snapshot's rootfs and profile boot slots:
 
 ```sh
 zynqflash recover --method ssh --target IP --profile ID --known-hosts FILE --backup backups/my-board
@@ -130,8 +141,9 @@ zynqflash recover --method sd --profile ID --ram-fit recovery.itb --boot-image /
 
 Copy the staged files onto the explicitly identified SD FAT partition, select
 SD boot physically and reset. This prepares files, not a whole-device SD writer.
-The Stage 13 stock SD path is known to boot V1.3; the newly generated recovery
-FIT/SD combination must be tested before claiming an end-to-end recovery fixture.
+An SD recovery directory contains ZynqFlash's RAM recovery FIT and a separately
+qualified SD BOOT.BIN. The generated FIT/SD combination must be tested before
+claiming an end-to-end recovery fixture.
 
 At an already stopped U-Boot prompt, `recover --method uart --profile ID --port
 /dev/serial/by-id/... --ram-fit recovery.itb --apply` loads from SD and boots
