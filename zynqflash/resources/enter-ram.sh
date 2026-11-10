@@ -8,7 +8,7 @@ grep -q 'ubi.* / ubifs ' /proc/mounts
 ram=/mnt/zynqflash-ram
 mkdir -p "$ram"
 mount -t tmpfs -o size=192m,mode=0755 zynqflash-ram "$ram"
-for d in bin sbin lib usr etc opt srv root var; do
+for d in bin sbin lib usr etc opt srv root var data; do
     [ ! -e "/$d" ] || cp -a "/$d" "$ram/"
 done
 mkdir -p "$ram/dev" "$ram/proc" "$ram/sys" "$ram/run" "$ram/tmp" "$ram/mnt" "$ram/oldroot"
@@ -26,7 +26,13 @@ cat > "$ram/etc/init.d/S00zynqflash" <<'DETACH'
 #!/bin/sh
 [ "$1" = start ] || exit 0
 # PID 1 has re-execed from RAM; all processes from NAND have been stopped.
+set -eu
 mount -t proc proc /proc 2>/dev/null || true
+while grep -q ' /oldroot/' /proc/mounts; do
+    p=$(awk '$2 ~ /^\/oldroot\// { print $2 }' /proc/mounts | sort -r | head -n1)
+    [ -n "$p" ] || break
+    umount "$p" || exit 1
+done
 if umount /oldroot; then
     for u in /sys/class/ubi/ubi[0-9]; do
         [ -e "$u/mtd_num" ] || continue
