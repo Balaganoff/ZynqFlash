@@ -1,0 +1,8 @@
+{
+  "url": "https://gitlab.com/buildroot.org/buildroot.git",
+  "tag": "2026.08",
+  "commit": "d5180309b1b66ef3b8eaccca70ad69be8e0729a1",
+  "configuration_checked": true,
+  "system_compiled": false,
+  "board_booted": false
+}
