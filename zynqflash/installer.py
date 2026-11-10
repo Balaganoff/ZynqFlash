@@ -1,6 +1,6 @@
 """Installation orchestration around the qualified 0.3 NAND transaction engine.
 
-Factory bootstrap is deliberately separate from source-OS SSH assumptions.
+Stock-board installation bootstrap is separate from source-OS SSH assumptions.
 """
 from __future__ import annotations
 import hashlib
@@ -82,7 +82,7 @@ dropbearkey -y -f /etc/dropbear/dropbear_ed25519_host_key
 def bootstrap(target, profile, recovery, state, port, identity=None, prefix=24, reboot=None, stock_password=None):
     settings = json.loads((Path(__file__).parent/'data/bootstrap-profiles.json').read_text())
     if profile.board_id not in settings:
-        raise ValueError('factory UART bootstrap is not qualified for this profile')
+        raise ValueError('UART installation bootstrap is not qualified for this profile')
     transport=SSH(target)
     transport.guard_write()  # protect reference before any reset or console command
     target=transport.host
@@ -94,11 +94,11 @@ def bootstrap(target, profile, recovery, state, port, identity=None, prefix=24, 
     legacy.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
     legacy.write_bytes(compatible_fit(Path(recovery).read_bytes()))
     with Bootloader(port, settings[profile.board_id], Path(state)/'bootstrap-uart.bin') as boot:
-        print('Waiting for original U-Boot. If stock SSH is unavailable, reset the board once.', flush=True)
+        print('Waiting for the board U-Boot. If source-system SSH is unavailable, reset the board once.', flush=True)
         boot.stop_autoboot(reboot=(lambda: boot.reboot_stock(stock_password)) if stock_password is not None else reboot)
         observation=Path(state)/'source-environment.json'
         if getattr(boot,'source_evidence',[]) or not observation.exists():
-            observation.write_text(json.dumps({'observed_before_reboot':getattr(boot,'source_evidence',[]),'note':'An unobserved source OS is not proof of factory installation'},indent=2)+'\n')
+            observation.write_text(json.dumps({'observed_before_reboot':getattr(boot,'source_evidence',[]),'note':'Source operating system was not independently identified'},indent=2)+'\n')
         address = boot.load_ram(legacy, lambda n,t: print(f'RAM installer: {n}/{t}', flush=True))
         boot.boot_fit(address)
         trace = boot.until(lambda b: b'login:' in b or b'Kernel panic' in b, 120)
@@ -214,8 +214,8 @@ def guided_install():
     def ask(label, default=''):
         value=input(label+(f' [{default}]' if default else '')+': ').strip()
         return value or default
-    print('Install Linux or SDR Receiver from factory NAND')
-    print('V1.3 factory bootstrap is under physical qualification; V1.2 factory bootstrap is not qualified.')
+    print('Install Linux or SDR Receiver to NAND')
+    print('A stock NAND system can be bootstrapped through the qualified UART/U-Boot RAM installer.')
     target=ask('Board IPv4 address')
     variant=ask('Variant linux/sdr','sdr')
     components=ask('Additional components (comma separated; blank uses base)')
@@ -227,16 +227,16 @@ def guided_install():
     elif len(ports)>1:
         for candidate in ports:print('UART: '+str(candidate))
         port=ask('Select USB-UART path')
-    password=getpass.getpass('Factory console password (blank: existing SSH or physical reset): ')
+    password=getpass.getpass('Source-system console password for UART bootstrap (blank if unavailable): ')
     args=['install','--target',target,'--variant',variant,'--apply']
     if port:args+=['--port',port]
     if components:args+=['--components',components]
     args+=['--data-size',data_size]
-    variable='ZYNQFLASH_INTERACTIVE_STOCK_PASSWORD'
+    variable='ZYNQFLASH_INTERACTIVE_CONSOLE_PASSWORD'
     saved=os.environ.get(variable)
     try:
         if password:
-            os.environ[variable]=password;args+=['--stock-password-env',variable]
+            os.environ[variable]=password;args+=['--console-password-env',variable]
         return main(args)
     finally:
         if saved is None:os.environ.pop(variable,None)
@@ -246,10 +246,10 @@ def guided_install():
 def probe_factory(port,state,password=None,reboot=None):
     """Find a single qualified profile through actual original-U-Boot measurements."""
     settings=json.loads((Path(__file__).parent/'data/bootstrap-profiles.json').read_text())
-    if not settings:raise ValueError('no qualified factory bootstrap profiles')
+    if not settings:raise ValueError('no qualified UART bootstrap profiles')
     state=Path(state);state.mkdir(parents=True,exist_ok=True,mode=0o700)
     with Bootloader(port,next(iter(settings.values())),state/'factory-probe-uart.bin') as boot:
-        print('Measuring factory bootloader, RAM, NAND and PS device ID through UART',flush=True)
+        print('Measuring bootloader, RAM, NAND and PS device ID through UART',flush=True)
         boot.stop_autoboot(reboot=(lambda:boot.reboot_stock(password)) if password is not None else reboot)
         matches=[]
         for name,configuration in settings.items():
@@ -292,7 +292,7 @@ def run_install(a,root):
         except Exception:pass
     mode=a.bootstrap
     if mode=='auto':mode='ssh' if ours else 'uart'
-    if mode=='ssh' and not ours:raise ValueError('SSH migration requires ZynqFlash Linux or a qualified RAM installer; use auto/UART for factory firmware')
+    if mode=='ssh' and not ours:raise ValueError('SSH migration requires ZynqFlash Linux or a qualified RAM installer; use auto/UART to bootstrap an existing stock system')
     pr=profile(a.profile) if a.profile else None
     if pr is None and measured is not None:
         matches=[]
@@ -308,7 +308,7 @@ def run_install(a,root):
         except Exception:pass
     callback=reboot if a.reboot_from_ssh or (mode=='uart' and authenticated) else None
     if mode=='uart':
-        if not a.apply:raise ValueError('factory UART detection/bootstrap requires --apply for the reboot/RAM step; no NAND write occurs before the transaction plan')
+        if not a.apply:raise ValueError('UART detection/bootstrap requires --apply for the reboot/RAM step; no NAND write occurs before the transaction plan')
         if not a.port:
             ports=sorted(Path('/dev/serial/by-id').glob('*'))
             if len(ports)!=1:raise ValueError('select one stable UART using --port; multiple or no serial adapters found')
