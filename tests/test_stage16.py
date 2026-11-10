@@ -18,6 +18,7 @@ from zynqflash.platform.inventory import inventory
 from zynqflash.platform.registry import resolve_features, validate_resources
 from zynqflash.platform.transceiver import TransceiverController
 from zynqflash.profile import BoardProfile
+from zynqflash.firmware import _legacy_profile_matches
 from zynqflash.storage import apply_profile_partitions, make_layout, parse_data_size, validate_dtb_partitions
 from zynqplatform.events import record_event
 from zynqflash.cli import main as cli_main
@@ -70,6 +71,14 @@ class StorageLayoutTests(unittest.TestCase):
         self.assertEqual(layout["nand_partition"], "ubi")
         self.assertEqual(layout["partition_pebs"], 1785)
         self.assertNotEqual(layout["mtd_size_bytes"], make_layout(self.v13, "48M", 46_346_240)["mtd_size_bytes"])
+
+    def test_stage15_profile_may_omit_only_stage16_storage_planning_fields(self):
+        old=json.loads(json.dumps(self.v13.data))
+        for key in ("ubi_bad_peb_reserve","ubi_bad_peb_reserve_evidence","ubi_layout_pebs"):
+            old["storage"]["nand"]["installation"].pop(key)
+        self.assertTrue(_legacy_profile_matches(old,self.v13.data))
+        old["storage"]["nand"]["geometry"]["eraseblock_bytes"] += 1
+        self.assertFalse(_legacy_profile_matches(old,self.v13.data))
 
     @unittest.skipUnless(shutil.which("dtc") and shutil.which("fdtput") and shutil.which("fdtget"),
                          "requires device-tree compiler tools")
