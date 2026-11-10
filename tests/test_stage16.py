@@ -56,7 +56,7 @@ class StorageLayoutTests(unittest.TestCase):
         self.assertGreaterEqual(layout["rootfs_update_headroom_percent"], 30)
         self.assertGreater(layout["unallocated_lebs"], 0)
         self.assertEqual(layout["data_volume"]["volume_bytes"] % layout["leb_bytes"], 0)
-        self.assertEqual(layout["partition_pebs"], 1152)
+        self.assertEqual(layout["partition_pebs"], 1776)
         self.assertGreaterEqual(layout["data_volume"]["estimated_user_bytes"], layout["data_volume"]["requested_bytes"])
 
     def test_auto_and_no_data_are_distinct(self):
@@ -82,15 +82,15 @@ class StorageLayoutTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("dtc") and shutil.which("fdtput") and shutil.which("fdtget"),
                          "requires device-tree compiler tools")
-    def test_v13_cached_dtb_matches_profile_partition_map(self):
+    def test_v13_legacy_dtb_is_transformed_to_expanded_profile_map(self):
         dtb = ROOT / "build/stage13/nand-install/nand-system.dtb"
-        labels = validate_dtb_partitions(self.v13, dtb)
-        self.assertEqual(labels["upgrade-reserved"], (184_549_376, 81_788_928))
         with tempfile.TemporaryDirectory() as tmp:
             candidate=Path(tmp)/"system.dtb"
             candidate.write_bytes(dtb.read_bytes())
             apply_profile_partitions(self.v13,candidate)
-            self.assertEqual(validate_dtb_partitions(self.v13,candidate),labels)
+            labels=validate_dtb_partitions(self.v13,candidate)
+            self.assertEqual(labels["rootfs-ubi"],(33_554_432,232_783_872))
+            self.assertNotIn("upgrade-reserved",labels)
 
     def test_event_journal_is_bounded_and_rotates(self):
         with tempfile.TemporaryDirectory() as tmp:
