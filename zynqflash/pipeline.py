@@ -1,5 +1,6 @@
 """Automatic host-side custom rootfs builds, reusing ready kernel/DTB/boot inputs."""
 from pathlib import Path
+import json
 import hashlib
 import shutil
 import subprocess
@@ -57,14 +58,34 @@ def build_custom(root,profile,variant,base_package,*,components=None,config=None
     selected=set(x.strip() for x in (components or '').split(',') if x.strip())
     if selected-COMPONENTS.keys():raise ValueError('unknown components: '+', '.join(sorted(selected-COMPONENTS.keys())))
     with tempfile.TemporaryDirectory() as directory:
-        firmware.unpack(base_package,directory);metadata=firmware.verify(directory,profile)
+        firmware.unpack(base_package,directory)
+        migration_source=False
+        try:metadata=firmware.verify(directory,profile)
+        except Exception as exc:
+            # A Stage 15 package is valid input for the one-time V1.3 map
+            # migration only when its embedded profile exactly matches an
+            # explicitly declared legacy map in the trusted current profile.
+            import copy
+            legacy_matches=[]
+            for legacy_name,legacy_parts in profile.nand.get('legacy_partitions',{}).items():
+                old=copy.deepcopy(profile.data);nand=old['storage']['nand']
+                nand['partitions']=copy.deepcopy(legacy_parts);nand.pop('legacy_partitions',None)
+                old_root_bytes=legacy_parts[profile.nand['installation']['root_partition']]['size_bytes']
+                nand['installation']['max_lebs']=old_root_bytes//nand['geometry']['eraseblock_bytes']
+                from .profile import BoardProfile
+                try:legacy_matches.append((legacy_name,firmware.verify(directory,BoardProfile(profile.path,old))))
+                except Exception:pass
+            if len(legacy_matches)!=1:raise exc
+            metadata=legacy_matches[0][1]
+            migration_source=True
         current_storage=metadata.get('storage_layout') or {}
-        if (not config and not components and current_storage.get('requested_mode')==data_size):
+        if (not migration_source and not config and not components and current_storage.get('requested_mode')==data_size):
             return Path(base_package)
         if not config and not components:
             # A storage-only package change reuses the already built Buildroot
             # target, kernel, DTB and boot artifacts; only rootfs/UBI are repacked.
-            identity=hashlib.sha256((sha256_file(Path(base_package))+profile.board_id+variant+str(data_size)).encode()).hexdigest()
+            layout_id=json.dumps(profile.nand['partitions'],sort_keys=True)
+            identity=hashlib.sha256((sha256_file(Path(base_package))+profile.board_id+variant+str(data_size)+layout_id).encode()).hexdigest()
             output=root/'build/repacked-firmware'/identity
             result=output/(profile.board_id+'-'+variant+'.pkg')
             if result.exists():
@@ -83,7 +104,7 @@ def build_custom(root,profile,variant,base_package,*,components=None,config=None
         patch_digest=hashlib.sha256()
         for patch in sorted((root/'buildroot/external/patches').glob('**/*.patch')):
             patch_digest.update(str(patch.relative_to(root)).encode());patch_digest.update(patch.read_bytes())
-        identity=hashlib.sha256(patch_digest.digest()+base.read_bytes()+'\n'.join(sorted(selected)).encode()+str(data_size).encode()+sha256_file(Path(base_package)).encode()).hexdigest()
+        identity=hashlib.sha256(patch_digest.digest()+base.read_bytes()+'\n'.join(sorted(selected)).encode()+str(data_size).encode()+json.dumps(profile.nand['partitions'],sort_keys=True).encode()+sha256_file(Path(base_package)).encode()).hexdigest()
         output=root/'build/custom-firmware'/identity
         result=output/(profile.board_id+'-'+variant+'.pkg')
         if result.exists():
