@@ -65,5 +65,5 @@ no-SD NAND boot, SSH, HTTP main/admin and WebSocket checks passed. Original
 receiver settings were restored after the persistence test. Final-image Stage
 15 cold power cycle is not yet verified. Factory V1.2 is not qualified; V1.2
 remains strictly read-only. Keep stable 0.4.0 blocked until V1.2 factory path,
-final-image cold boot and all release checks are complete. Latest feature CI
-run 42780388176 passed Python 3.10/3.12 and verifies distributed kit chunks.
+final-image cold boot and all release checks are complete. Feature CI runs 42780388176 and 42786398241 passed Python 3.10/3.12
+and verified distributed kit chunks.
