@@ -71,3 +71,37 @@ python3 zynqflash.py sdr diagnose --target 192.168.1.58 --profile antminer-s9-xc
 | Not verified | Active IQ frames/interrupts, original active bitstream ID, external SDR ADC and clocking, known-signal receive, router lease UI, cold power cycle, rootfs-update network persistence |
 
 No boot-chain, NAND layout, BBT, FSBL, U-Boot, FPGA contents, or V1.2 state was changed in this work. V1.3 rootfs received only the safe module/init service and persistent network service/configuration.
+
+## Original eRadioSDR v0711 package audit
+
+The exact requested archive was downloaded from `https://espradio.ru/eradiosdr/Antminer_eradiosdr_v0711.rar` (HTTP ETag `"8667d373-65fa21e290235"`), verified with `unrar t` (`All OK`), and extracted locally. Archive SHA256 is `c186b04efec0f8803432effea2b40b8d44946508bdaae5ca6c482e9ad70a267c`; its only member is a 7,994,343,424-byte raw disk image (SHA256 `18842eb7d68f8242bf6498739d8a0da818974287dd6869f28c9410a8b7ea6e30`). The image has a 100 MiB FAT boot partition and a 7.3 GiB ext4 root partition. Extracted boot files are kept in the ignored local `build/stage17-v0711/` workspace, not committed or uploaded.
+
+Extracted artifacts and hashes:
+
+| Artifact | Size | SHA256 |
+|---|---:|---|
+| `design_1_wrapper.bit` | 2,083,852 B | `559ce4cf4ead1ab4ef3eb51d385d1737af0d5c3e9b7f237b2ab7c5cfb7797436` |
+| `BOOT.BIN` | 3,157,336 B | `7b07d3b6cad1e5644debfcad2142e97dfd94fbb3560e32add1c9d4979dbaeb75` |
+| `image.ub` | 4,615,116 B | `7894c6bd36f4b7dec0a67bfd0bba0b1827eed00fbfb4e7f7b4b0994d8303a40e` |
+| FIT `system-top.dtb` | 18,966 B | `24c38d4fa4ab8e90b84bdda876d9fc01ddd3ab0624a5586e74a2bbc91b54149c` |
+| FPGA Manager conversion of standalone BIT | 2,083,692 B | `368d260fae42fb0055f3e5e104f4e76e40a2d444531bcc46b90c0f8d0fb2abab` |
+
+The BIT header identifies part `7z010clg400` (XC7Z010), Vivado 2022.2, date 2026-11-05. The conversion method was validated against the earlier original standalone BIT: reverse bytes in each 32-bit word, then remove the 48-byte preamble before sync word `66 55 99 aa`; the known artifact reproduced byte-for-byte. The v0711 converted candidate is dword-aligned and has the required sync word.
+
+The archive's `BOOT.BIN` has a separate 2,083,744-byte PL partition (SHA256 `0b5ab450f950980e2df557eba024723ae5080c3d3bb0fdded8bce6e36cf8eb4d`). After the same sync offset, it differs from the standalone v0711 BIT at byte offset 249,936; 453,993 bytes differ in the compared payload. The boot script explicitly loads `design_1_wrapper.bit` with U-Boot `fpga loadb` before `bootm image.ub`, so the two packaged images are intentionally both in the SD boot path, but their implementation identity and compatibility with the current NAND PL are not established. This difference is a qualification blocker, not a reason to substitute one artifact for the other.
+
+The FIT and BOOT.BIN Device Trees contain byte-identical FDT data (the BootGen partition has two trailing zero pad bytes). Both describe `openzynqsdr` with IRQ tuples `<0 29 1>`, `<0 30 1>`, and `<0 31 1>` (GIC hwirqs 61–63), and a 2 MiB no-map region at `0x1f400000`. The v0711 `openzynqsdr` node does not reference that region with `memory-region`; the current V1.3 Buildroot DTS does. A small overlay at `fpga/profiles/eradiosdr-v0711-memory-region.dtso` adds the phandle reference. It compiled and applied successfully to the V1.3 Buildroot DTB, and the merged node points at phandle `0x12`.
+
+The archived root filesystem contains an original `sdrdma.ko` built for `5.15.36-xilinx-v2022.2`, with an `openzynqsdr` OF alias. It is the vendor module, not the audited safe module, and is not loaded. `sdrdma_safe` implements the original `RX_READ` / `WF_READ` buffer ABI; its `RX_START` remains explicitly unsupported and it does not provide the original driver's GPIO control ioctls. Thus the data-read ABI is compatible, while complete application control/RX activation is not established. The original app source still has `fpga_start_rx()` stubbed/commented as documented above; no register write was inferred.
+
+The package provides no HDL, XDC constraints, or design source that proves a 61.440 MHz clock route or AD9226 pin/interface connectivity. Its Device Tree has no AD9226 node or explicit 61.44 MHz clock declaration. The BIT metadata and matching chip part alone do not prove those electrical or PL properties. ADC presence, clocking, RX register contract, and actual samples therefore remain unverified.
+
+### Physical test decision and recovery state
+
+No v0711 bitstream was sent to the board, and no NAND, SD, FPGA, or boot-chain contents were changed. At the attempted V1.3 connection, HTTP on `192.168.1.58:8073` returned 200, but SSH presented a host key different from the saved identity and the available root key was rejected (`Permission denied (publickey)`). The specified FTDI serial device exists, but a read-only UART listen produced no boot/login text. I did not disable SSH host-key checking for a hardware write. Therefore FPGA Manager state, v0711 driver binding, registers, and IRQs were not tested in this pass.
+
+The local restore payload remains `build/stage17/v13-nand-current-pl.bin` (2,083,696 B, SHA256 `fd233fcbe2fe06abb73594712587eccb073c281e5fa58d6d094a4ca809a00e57`), previously identified as the current NAND PL payload. It was not used because no candidate programming was performed. NAND/SD remain untouched by this audit.
+
+### Safe integration status
+
+Added `eradiosdr-v0711-unqualified` as an analysis-only V1.3 profile in the FPGA catalog. It records the source and hashes but has `manager_load_allowed: false`; registration and validation remain fail-closed. Added the DT overlay for the reserved-memory binding. The v0711 firmware binary is deliberately not bundled into Buildroot or a release package until PL identity, clock/ADC wiring, the RX start contract, the driver/application ioctl coverage, and a trusted physical test are established. Tests assert that the profile cannot be dynamically loaded and that the overlay targets the safe reserved-memory binding.
