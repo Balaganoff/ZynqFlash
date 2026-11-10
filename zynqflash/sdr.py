@@ -11,12 +11,21 @@ read1 /proc/sys/kernel/osrelease kernel
 read1 /sys/class/fpga_manager/fpga0/name fpga_name
 read1 /sys/class/fpga_manager/fpga0/state fpga_state
 read1 /sys/class/fpga_manager/fpga0/status fpga_status
+read1 /sys/class/misc/sdrdma/stats sdrdma_stats
 [ -d /proc/device-tree/openzynqsdr ] && emit dt_node present || emit dt_node absent
-[ -e /sys/bus/platform/devices/openzynqsdr/driver ] && emit platform_driver bound || emit platform_driver unbound
+[ -e /sys/bus/platform/devices/openzynqsdr/driver ] && { emit platform_driver bound; read1 /sys/bus/platform/devices/openzynqsdr/driver/module/version driver_version; } || emit platform_driver unbound
 [ -e /dev/sdrdma ] && emit sdrdma_device present || emit sdrdma_device absent
 [ -e /dev/sdrdma-stream-ro ] && emit stream_ro_device present || emit stream_ro_device absent
 [ -e /dev/spidev0.0 ] && emit spi_device present || emit spi_device absent
 [ -e /usr/bin/websdr.bin ] && emit websdr_binary present || emit websdr_binary absent
+[ -r /sys/kernel/debug/clk/clk_summary ] && emit clock_summary available || emit clock_summary unavailable
+iio_names=''
+for d in /sys/bus/iio/devices/iio:device*; do
+ [ -e "$d" ] || continue
+ name=unknown; [ ! -r "$d/name" ] || { IFS= read -r name <"$d/name" || true; }
+ iio_names="${iio_names}${iio_names:+,}${name}"
+done
+emit iio_devices "${iio_names:-none}"
 [ -f /usr/share/zynqflash/websdr-test-source ] && emit test_source_compiled yes || emit test_source_compiled no
 mode=hardware; [ -r /data/config/zynqflash/sdr-source ] && { IFS= read -r mode </data/config/zynqflash/sdr-source || true; }
 emit configured_mode "$mode"
@@ -46,6 +55,12 @@ def assess(raw: dict[str, str]) -> dict:
     test = raw.get('test_source_active') == '1'
     irq = raw.get('sdr_irqs', 'none')
     irq_seen = irq != 'none' and any(int(x.rsplit(':', 1)[-1]) > 0 for x in irq.split(',') if ':' in x and x.rsplit(':', 1)[-1].isdigit())
+    stats = {}
+    for item in raw.get('sdrdma_stats', '').split():
+        if '=' in item:
+            key, value = item.split('=', 1)
+            if value.isdigit(): stats[key] = int(value)
+    frames = stats.get('rx_frames', 0)
     blockers = []
     if not app: blockers.append('WebSDR application is not installed')
     if test: blockers.append('WebSDR is currently using the explicitly marked synthetic test source')
@@ -53,12 +68,12 @@ def assess(raw: dict[str, str]) -> dict:
     if raw.get('dt_node') != 'present': blockers.append('original openzynqsdr Device Tree node is absent')
     if not driver: blockers.append('original /dev/sdrdma driver/interface is not ready')
     if not irq_seen: blockers.append('no SDR IRQ activity observed')
-    blockers.append('no independently verified IQ frame counter or captured sample block is available')
+    if not frames: blockers.append('safe SDRDMA driver has captured no IQ frames')
     return {
         'software': {'websdr_installed': app, 'configured_source': raw.get('configured_mode', 'unknown'), 'test_source_compiled': raw.get('test_source_compiled') == 'yes', 'test_source_active': test},
         'fpga': {'manager_state': raw.get('fpga_state', 'unknown'), 'manager_name': raw.get('fpga_name', 'unknown'), 'bitstream_identity': 'not exposed by this FPGA Manager interface'},
-        'linux_iq_path': {'device_tree_node': raw.get('dt_node'), 'platform_driver': raw.get('platform_driver'), 'original_sdrdma_device': raw.get('sdrdma_device'), 'diagnostic_stream_device': raw.get('stream_ro_device'), 'spi_device': raw.get('spi_device'), 'irq_counters': irq, 'irq_activity_observed': irq_seen},
-        'assessment': {'software_present': app, 'fpga_driver_path_structurally_ready': bool(fpga_operating and driver and raw.get('dt_node') == 'present'), 'irq_activity_observed': irq_seen, 'iq_transfer_confirmed': False, 'rf_reception_confirmed': False, 'blockers': blockers},
+        'linux_iq_path': {'device_tree_node': raw.get('dt_node'), 'platform_driver': raw.get('platform_driver'), 'driver_version': raw.get('driver_version'), 'safe_sdrdma_device': raw.get('sdrdma_device'), 'diagnostic_stream_device': raw.get('stream_ro_device'), 'spi_device': raw.get('spi_device'), 'irq_counters': irq, 'driver_counters': stats, 'transfer_model': 'PL-owned reserved-DDR buffers; not Linux DMAengine', 'clock_summary': raw.get('clock_summary'), 'iio_devices': raw.get('iio_devices', 'unknown')},
+        'assessment': {'software_present': app, 'fpga_driver_path_structurally_ready': bool(fpga_operating and driver and raw.get('dt_node') == 'present'), 'irq_activity_observed': irq_seen, 'iq_frames_captured': frames, 'iq_transfer_confirmed': frames > 0, 'rf_reception_confirmed': False, 'external_sdr_adc_confirmed': False, 'blockers': blockers},
     }
 
 

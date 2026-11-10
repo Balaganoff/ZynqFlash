@@ -19,6 +19,26 @@ class Stage17Tests(unittest.TestCase):
         self.assertFalse(result['assessment']['iq_transfer_confirmed'])
         self.assertFalse(result['assessment']['rf_reception_confirmed'])
 
+    def test_iq_is_confirmed_only_by_driver_frame_counter(self):
+        raw = {'websdr_binary': 'present', 'fpga_state': 'operating',
+               'platform_driver': 'bound', 'sdrdma_device': 'present',
+               'dt_node': 'present', 'test_source_active': '0',
+               'sdr_irqs': '53:2', 'sdrdma_stats': 'rx_irq=2 rx_frames=2 rx_queued=2'}
+        result = assess(raw)
+        self.assertTrue(result['assessment']['iq_transfer_confirmed'])
+        self.assertEqual(result['assessment']['iq_frames_captured'], 2)
+        self.assertFalse(result['assessment']['rf_reception_confirmed'])
+
+    def test_driver_can_bind_without_claiming_adc_or_iq(self):
+        raw = {'websdr_binary': 'present', 'fpga_state': 'operating',
+               'platform_driver': 'bound', 'sdrdma_device': 'present',
+               'dt_node': 'present', 'test_source_active': '0',
+               'sdr_irqs': '53:0', 'sdrdma_stats': 'rx_irq=0 rx_frames=0'}
+        result = assess(raw)
+        self.assertTrue(result['assessment']['fpga_driver_path_structurally_ready'])
+        self.assertFalse(result['assessment']['iq_transfer_confirmed'])
+        self.assertFalse(result['assessment']['external_sdr_adc_confirmed'])
+
     def test_synthetic_or_missing_path_fails_closed(self):
         result = assess({'websdr_binary': 'present', 'fpga_state': 'operating',
                          'platform_driver': 'unbound', 'sdrdma_device': 'absent',

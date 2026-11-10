@@ -180,9 +180,18 @@
     "defconfig": "antminer_s9_xc7010_v1_3_{variant}_defconfig",
     "kernel_source": "Xilinx linux-xlnx 2022.2",
     "kernel_cache": "build/stage13/partitioned-kernel/zImage",
+    "kernel_build_output": "build/stage13/partitioned-kernel/out",
     "dtb_cache": "build/stage13/nand-install/nand-system.dtb",
     "boot_image_cache": "research/stage13-v13-nand-boot-extract/boot-image-main.bin",
     "boot_image_policy": "optional reference artifact, preserved during normal installation"
+  },
+  "sdrdma": {
+    "compatible": "openzynqsdr",
+    "reserved_memory_path": "/reserved-memory/buffer@0x1f400000",
+    "reserved_base_bytes": 524288000,
+    "reserved_size_bytes": 2097152,
+    "gic_hwirqs": [61, 62, 63],
+    "read_abi": ["RX_READ", "WF_READ"]
   },
   "recovery": {
     "nand_root_boot_tested": true,

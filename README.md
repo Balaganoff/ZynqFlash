@@ -16,6 +16,14 @@ V1.2 remains read-only during the current physical work. SDR test-source status,
 peripheral and FPGA validation, hardware-dependent features, and all remaining
 release gates are documented separately; no RF/ADC capability is implied.
 
+New images use DHCP by default. Network settings are kept in `/data` and can be
+changed with the rollback-protected `zynqflash network` commands; see the
+[network guide](docs/NETWORK_CONFIGURATION.md). Diagnose the original IQ path
+with `python3 zynqflash.py sdr diagnose --target <current-address>`. The safe
+V1.3 driver now binds and passes the no-data ioctl checks, but no hardware IQ
+frames or RF reception have been observed; see the
+[Stage 17 physical report](reports/STAGE17_HARDWARE_SDR_AUDIT_20261110.md).
+
 The following describes the existing expert interface:
 
 Profile-driven NAND installer for Antminer S9 XC7010 Linux and SDR Receiver.

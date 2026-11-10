@@ -30,6 +30,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_stage15.py' -v
           python -m unittest discover -s tests -p 'test_stage16.py' -v
           python -m unittest discover -s tests -p 'test_stage17.py' -v
+          python -m unittest discover -s tests -p 'test_stage17_network.py' -v
       - name: Verify CLI entry point
         run: |
           zynqflash --help
@@ -37,6 +38,8 @@ jobs:
           python3 zynqflash.py customize --help
           python3 zynqflash.py sdr --help
           python3 zynqflash.py sdr diagnose --help
+          python3 zynqflash.py network --help
+          python3 zynqflash.py network set --help
       - name: Verify installed recovery resources outside checkout
         run: |
           cd "$(mktemp -d)"

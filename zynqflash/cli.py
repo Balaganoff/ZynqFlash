@@ -1,6 +1,8 @@
 from __future__ import annotations
 import argparse
 import json
+import ipaddress
+import re
 import shlex
 import subprocess
 import sys
@@ -122,6 +124,19 @@ def parser():
     storage.add_argument('--profile',default='antminer-s9-xc7010-v1.3')
     storage.add_argument('--data-size',default='auto',help='auto, none, or size such as 48M')
     storage.add_argument('--rootfs-image',help='measured rootfs.ubifs image used to reserve update headroom')
+    network=sub.add_parser('network',help='inspect or configure DHCP/static networking with a timed rollback')
+    net_sub=network.add_subparsers(dest='network_command',required=True)
+    net_show=net_sub.add_parser('show',help='show live IPv4, route, DNS and persisted configuration')
+    net_show.add_argument('--target',required=True);net_show.add_argument('--known-hosts');net_show.add_argument('--identity')
+    net_check=net_sub.add_parser('check',help='check SSH, WebSDR and target network state')
+    net_check.add_argument('--target',required=True);net_check.add_argument('--known-hosts');net_check.add_argument('--identity');net_check.add_argument('--http-port',type=int,default=8073)
+    net_set=net_sub.add_parser('set',help='prepare a DHCP or static configuration; --apply requires the stable recovery UART')
+    net_set.add_argument('--target',required=True);net_set.add_argument('--known-hosts');net_set.add_argument('--identity')
+    net_set.add_argument('--mode',choices=['dhcp','static'],required=True);net_set.add_argument('--address');net_set.add_argument('--prefix',type=int);net_set.add_argument('--gateway');net_set.add_argument('--dns',help='comma-separated IPv4 resolvers');net_set.add_argument('--hostname',default='zynqflash');net_set.add_argument('--uart-port',default='/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A5069RR4-if00-port0');net_set.add_argument('--rollback-seconds',type=int,default=150);net_set.add_argument('--apply',action='store_true')
+    net_confirm=net_sub.add_parser('confirm',help='confirm a pending network change after connecting to the new target address')
+    net_confirm.add_argument('--target',required=True);net_confirm.add_argument('--transaction',required=True);net_confirm.add_argument('--known-hosts');net_confirm.add_argument('--identity');net_confirm.add_argument('--apply',action='store_true')
+    net_rollback=net_sub.add_parser('rollback',help='immediately restore a pending network transaction')
+    net_rollback.add_argument('--target',required=True);net_rollback.add_argument('--transaction',required=True);net_rollback.add_argument('--known-hosts');net_rollback.add_argument('--identity');net_rollback.add_argument('--apply',action='store_true')
     sdr=sub.add_parser('sdr',help='diagnose the original hardware IQ path or select an explicit source mode')
     sdr_sub=sdr.add_subparsers(dest='sdr_command',required=True)
     diag=sdr_sub.add_parser('diagnose',help='read-only hardware SDR readiness and IQ-path diagnostics')
@@ -163,6 +178,65 @@ def execute(a):
         ssh.run(script,mutate=True)
         plan['status']='source mode persisted and WebSDR restart requested'
         print(json.dumps(plan,indent=2));return 0
+    if cmd=='network':
+        from . import network as net
+        ssh=connect(a)
+        if a.network_command in {'show','check'}:
+            raw=net.remote_state(ssh)
+            if a.network_command=='check':
+                http=ssh.run('wget -q -T 3 -O /dev/null http://127.0.0.1:'+str(a.http_port)+'/ && echo up || echo down').strip()
+                raw += '\nWEBSDR_HTTP='+http+'\n'
+            print(json.dumps({'target':a.target,'network_report':net.report_state(raw)},indent=2));return 0
+        if a.network_command=='set':
+            config=net.validate_config(a.mode,a.hostname,a.address,a.prefix,a.gateway,a.dns)
+            current=net.remote_state(ssh)
+            mac_match=re.search(r'^MAC=(\S+)',current,re.M)
+            if not mac_match:raise ValueError('could not read the target Ethernet MAC; network change refused')
+            uart=net.check_uart(a.uart_port) if a.apply else {'required_for_apply':True,'path':a.uart_port}
+            result={'target':a.target,'configuration':config,'recovery':uart,'rollback_seconds':a.rollback_seconds,'apply':a.apply}
+            if not a.apply:
+                result['status']='plan only; no target changes sent'
+                print(json.dumps(result,indent=2));return 0
+            ssh.guard_write()
+            if a.mode=='static':
+                old_subnet=net.host_subnet_for(a.target)
+                new_ip=ipaddress.IPv4Address(config['address'])
+                if new_ip not in old_subnet:raise ValueError(f'static address must remain on the reachable host subnet {old_subnet}; UART is recovery only')
+            script=ROOT/'buildroot/external/board/zynqflash/overlay/etc/init.d/S39network-config'
+            ssh.upload(script,'/tmp/S39network-config-stage17')
+            ssh.run('install -m 0755 /tmp/S39network-config-stage17 /etc/init.d/S39network-config; rm -f /tmp/S39network-config-stage17',mutate=True)
+            tx=__import__('secrets').token_hex(8)
+            net.stage_remote(ssh,config,tx,a.rollback_seconds)
+            result['transaction']=tx
+            result['status']='configuration staged; automatic rollback is armed; locating the same board by MAC and pinned SSH host key'
+            try:
+                new_target,new_ssh,temp_hosts,state=net.discover_by_mac(a.target,mac_match.group(1),ssh.known_hosts,ssh.identity,timeout=min(a.rollback_seconds-15,90))
+                summary=net.report_state(state)
+                if summary['ipv4']!=new_target:
+                    raise ValueError('SSH target address differs from the board IPv4 address; automatic rollback remains armed')
+                if config['mode']=='dhcp' and not summary['default_route']:
+                    raise ValueError('DHCP lease has no default gateway; automatic rollback remains armed')
+                if config['mode']=='dhcp' and not summary['dns_servers']:
+                    raise ValueError('DHCP lease has no DNS servers; automatic rollback remains armed')
+                if config['mode']=='dhcp' and not summary['udhcpc_pid']:
+                    raise ValueError('DHCP address is present but udhcpc is not running; automatic rollback remains armed')
+                summary['websdr_http']=new_ssh.run('wget -q -T 3 -O /dev/null http://127.0.0.1:8073/ && echo up || echo down').strip()
+                net.confirm_remote(new_ssh,tx)
+                key_lines=net.pinned_keys(a.target,ssh.known_hosts)
+                net.remember_new_address(ROOT,a.target,new_target,ssh,ssh.identity,ssh.known_hosts,key_lines)
+                result.update({'status':'network change confirmed over the new address','new_target':new_target,'live':summary,'rollback':'disarmed'})
+                temp_hosts.unlink(missing_ok=True)
+            except Exception as exc:
+                result['status']='not confirmed; automatic rollback remains armed'
+                result['error']=str(exc)
+                print(json.dumps(result,indent=2));return 2
+            print(json.dumps(result,indent=2));return 0
+        if a.network_command=='confirm':
+            if not a.apply:raise ValueError('network confirmation requires explicit --apply')
+            ssh.guard_write();print(net.confirm_remote(ssh,a.transaction));return 0
+        if a.network_command=='rollback':
+            if not a.apply:raise ValueError('network rollback requires explicit --apply')
+            ssh.guard_write();print(net.rollback_remote(ssh,a.transaction));return 0
     if cmd=='install':
         from .installer import run_install
         if a.json:
@@ -303,8 +377,8 @@ def execute(a):
     raise ValueError('unknown command')
 
 def menu():
-    labels=['Detect board','Inspect hardware','Back up NAND / SD','Build Linux','Build SDR Receiver','Customize Buildroot','Install / flash Linux or SDR','Verify installation','Recover Linux / SDR or boot RAM','View logs','View NAND storage layout','Exit']
-    commands=['detect','inspect','backup','build','build','customize','flash','verify','recover','logs','storage']
+    labels=['Detect board','Inspect hardware','Back up NAND / SD','Build Linux','Build SDR Receiver','Customize Buildroot','Install / flash Linux or SDR','Verify installation','Recover Linux / SDR or boot RAM','View logs','View NAND storage layout','Configure network (DHCP / static)','Exit']
+    commands=['detect','inspect','backup','build','build','customize','flash','verify','recover','logs','storage','network']
     state={'target':'','profile':'antminer-s9-xc7010-v1.3','known_hosts':''}
     def ask(label,default=''):
         value=input(label+(f' [{default}]' if default else '')+': ').strip()
@@ -335,9 +409,27 @@ def menu():
                 from .installer import guided_install
                 guided_install();continue
             choice=int(selection)
-            if choice==12:return 0
-            if not 1<=choice<=11:continue
+            if choice==13:return 0
+            if not 1<=choice<=12:continue
             command=commands[choice-1];args=[command]
+            if command=='network':
+                action=ask('Network action show/check/set','show').lower()
+                if action=='show':args+=['show']+connection()
+                elif action=='check':args+=['check']+connection()
+                elif action=='set':
+                    args+=['set']+connection()
+                    mode=ask('Mode dhcp/static','dhcp').lower();args+=['--mode',mode]
+                    if mode=='static':
+                        args+=['--address',ask('IPv4 address'), '--prefix',ask('Prefix length','24')]
+                        gateway=ask('Gateway (blank: none)')
+                        if gateway:args+=['--gateway',gateway]
+                        dns=ask('DNS IPv4 addresses, comma-separated (blank: none)')
+                        if dns:args+=['--dns',dns]
+                    args+=['--hostname',ask('Hostname','zynqflash')]
+                    if ask('Apply with stable UART recovery available? y/n','n').lower()!='y':continue
+                    args+=['--apply']
+                else:continue
+                rc=main(args);print('Completed' if rc==0 else f'Failed ({rc})');continue
             if command=='logs':
                 logs=sorted(Path('logs').glob('*.jsonl'))[-20:]
                 for i,p in enumerate(logs,1):print(f'{i}. {p}')

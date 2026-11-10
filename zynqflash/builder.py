@@ -13,6 +13,42 @@ from .workspace import workspace
 ROOT=workspace()
 os.environ['PATH']=str(ROOT/'build/host-tools/bin')+os.pathsep+os.environ['PATH']
 def run(*args,**kw): subprocess.run(list(map(str,args)),check=True,**kw)
+
+def apply_sdrdma_device_tree(profile, dtb):
+    spec=profile.data.get('sdrdma')
+    if not spec:raise ValueError(f'{profile.board_id} has no qualified SDRDMA Device Tree profile')
+    node='/openzynqsdr';memory=spec['reserved_memory_path']
+    compatible=subprocess.check_output(['fdtget','-t','s',dtb,node,'compatible'],text=True).strip().split('\0')[0]
+    if compatible!=spec['compatible']:raise ValueError('cached Device Tree openzynqsdr compatible differs from selected board profile')
+    reg=subprocess.check_output(['fdtget','-t','x',dtb,memory,'reg'],text=True).split()
+    actual=[int(value,16) for value in reg]
+    if actual!=[spec['reserved_base_bytes'],spec['reserved_size_bytes']]:raise ValueError('cached Device Tree SDR reserved-memory geometry differs from selected board profile')
+    irq_cells=subprocess.check_output(['fdtget','-t','x',dtb,node,'interrupts'],text=True).split()
+    irq_values=[int(value,16) for value in irq_cells]
+    if len(irq_values)!=9 or irq_values[::3]!=[0]*3 or [32+irq_values[i] for i in (1,4,7)]!=spec['gic_hwirqs']:
+        raise ValueError('cached Device Tree SDR IRQ mapping differs from selected board profile')
+    phandle=subprocess.check_output(['fdtget','-t','x',dtb,memory,'phandle'],text=True).strip()
+    run('fdtput','-t','x',dtb,node,'memory-region',phandle)
+    run('fdtput','-t','s',dtb,node,'interrupt-names','rx','wf0','wf1')
+    bound=subprocess.check_output(['fdtget','-t','x',dtb,node,'memory-region'],text=True).strip()
+    if bound.lower()!=phandle.lower():raise ValueError('failed to bind SDRDMA reserved-memory phandle into Device Tree')
+
+def configure_rootfs_network(tree, overlay):
+    tree=Path(tree);overlay=Path(overlay)
+    init=tree/'etc/init.d/S39network-config';init.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(overlay/'etc/init.d/S39network-config',init);init.chmod(0o755)
+    (tree/'etc/hostname').write_text('zynqflash\n')
+    interfaces=tree/'etc/network/interfaces';interfaces.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(overlay/'etc/network/interfaces',interfaces)
+
+def install_sdrdma_module(tree, module_out, init_script):
+    tree=Path(tree);module_out=Path(module_out)
+    release=(module_out/'kernelrelease').read_text().strip()
+    if not release or '/' in release:raise ValueError('invalid generated SDRDMA kernel release')
+    module_dir=tree/'lib/modules'/release/'extra';module_dir.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(module_out/'sdrdma_safe.ko',module_dir/'sdrdma_safe.ko')
+    init=tree/'etc/init.d/S96sdrdma-safe';init.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(init_script,init);init.chmod(0o755)
 def build(profile, variant, output, *, config=None, reuse=True, authorized_key=None, data_size='auto'):
     output=Path(output).resolve(); output.mkdir(parents=True,exist_ok=False)
     tree=output/'target'; package=output/'package';package.mkdir()
@@ -36,6 +72,10 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
     if variant=='linux' and '\nBR2_PACKAGE_WEBSDR=y' in '\n'+text: raise ValueError('Linux config contains WebSDR; select a clean config')
     if variant=='sdr' and not (source/'usr/bin/websdr.bin').is_file(): raise ValueError('SDR Buildroot lacks eRadioSDR')
     shutil.copytree(source,tree,symlinks=True)
+    # Reused Buildroot artifacts predate DHCP defaults; apply the current
+    # persistent network policy to every newly assembled firmware package.
+    network_overlay=ROOT/'buildroot/external/board/zynqflash/overlay'
+    configure_rootfs_network(tree,network_overlay)
     # Reusable images use checksum-pinned upstream defaults, never owner settings.
     from .sanitize import clean, WEBSDR_ARCHIVE
     admin=clean(tree,sdr_source=ROOT/'buildroot/upstream/dl/websdr'/WEBSDR_ARCHIVE if variant=='sdr' else None,board_id=profile.board_id)
@@ -89,8 +129,17 @@ mount -t tmpfs -o size=16m,nosuid,nodev tmpfs /var/cache || true
     shutil.copyfile(z,package/'zImage');shutil.copyfile(dtb,package/'system.dtb')
     from .storage import apply_profile_partitions
     apply_profile_partitions(profile,package/'system.dtb')
+    if variant=='sdr':apply_sdrdma_device_tree(profile,package/'system.dtb')
     modules=z.parent/'modules/lib/modules'
     if modules.is_dir():shutil.copytree(modules,tree/'lib/modules',dirs_exist_ok=True,symlinks=True)
+    if variant=='sdr':
+        kernel_out=b.get('kernel_build_output')
+        if not kernel_out:
+            raise ValueError(f'{profile.board_id} has no qualified kernel build tree for the safe SDRDMA module')
+        module_out=output/'sdrdma-module'
+        run(ROOT/'tools/build_sdrdma_safe.sh',ROOT/kernel_out,module_out)
+        init=ROOT/'buildroot/external/package/sdrdma-safe/S96sdrdma-safe'
+        install_sdrdma_module(tree,module_out,init)
     install=profile.nand['installation'];idx=install['root_mtd_index']
     # The selected DT must already describe this revision's independently verified map.
     run('fdtput','-t','s',package/'system.dtb','/chosen','bootargs',f'console=ttyPS0,115200 ubi.mtd={idx} root=ubi0:rootfs rootfstype=ubifs rw rootwait')

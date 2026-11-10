@@ -1,0 +1,36 @@
+#!/bin/sh
+
+MODULE=sdrdma_safe
+
+case "$1" in
+	start)
+		if grep -q "^$MODULE " /proc/modules 2>/dev/null; then
+			[ -e /sys/bus/platform/devices/openzynqsdr/driver ] && [ -c /dev/sdrdma ] && exit 0
+			echo 'sdrdma-safe: module is loaded but openzynqsdr is not bound' >&2
+			exit 1
+		fi
+		# A stale static node can outlive an earlier module unload on minimal
+		# mdev setups. It is not evidence that the driver registered successfully.
+		[ ! -c /dev/sdrdma ] || rm -f /dev/sdrdma
+		for module in /lib/modules/*/extra/sdrdma_safe.ko /lib/modules/*/sdrdma_safe.ko; do
+			[ -f "$module" ] || continue
+			if insmod "$module"; then
+				[ -e /sys/bus/platform/devices/openzynqsdr/driver ] && [ -c /dev/sdrdma ] && exit 0
+				echo 'sdrdma-safe: module loaded but openzynqsdr probe did not create the expected device' >&2
+				exit 1
+			fi
+		done
+		echo 'sdrdma-safe: module unavailable or openzynqsdr probe failed; hardware WebSDR remains gated' >&2
+		exit 1
+		;;
+	stop)
+		if grep -q "^$MODULE " /proc/modules 2>/dev/null; then rmmod "$MODULE" || exit $?; fi
+		;;
+	restart|reload)
+		"$0" stop || exit $?
+		"$0" start
+		;;
+	*) echo "Usage: $0 {start|stop|restart}" >&2; exit 1;;
+esac
+
+exit 0
