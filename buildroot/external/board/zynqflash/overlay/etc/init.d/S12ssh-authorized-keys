@@ -8,6 +8,19 @@ DROPBEAR_DIR=/etc/dropbear
 
 persist_dropbear_keys() {
 	[ -d "$DROPBEAR_DIR" ] || return 0
+	# Create persistent keys before Dropbear's -R fallback can generate
+	# ephemeral copies in the root filesystem on a clean first boot.
+	for type in ed25519 ecdsa rsa; do
+		name=dropbear_${type}_host_key
+		persistent=$SSH_STORE/$name
+		if [ ! -s "$persistent" ] && [ ! -s "$DROPBEAR_DIR/$name" ]; then
+			if command -v dropbearkey >/dev/null 2>&1; then
+				dropbearkey -t "$type" -f "$persistent" >/dev/null 2>&1 || return 1
+				chmod 0600 "$persistent" || return 1
+				chown 0:0 "$persistent" || return 1
+			fi
+		fi
+	done
 	for source in "$DROPBEAR_DIR"/*_host_key "$DROPBEAR_DIR"/*_host_key.pub; do
 		[ -s "$source" ] || continue
 		name=${source##*/}
@@ -34,12 +47,12 @@ start() {
 		echo 'ssh-authorized-keys: /data unavailable; retaining existing SSH keys' >&2
 		return 0
 	}
-	[ -f "$KEYS_FILE" ] || [ -f "$AUTHORIZED" ] || return 0
 	umask 077
 	mkdir -p "$AUTH_DIR" || return 1
 	mkdir -p "${KEYS_FILE%/*}" || return 1
 	chmod 0700 "$AUTH_DIR" || return 1
 	persist_dropbear_keys || return 1
+	[ -f "$KEYS_FILE" ] || [ -f "$AUTHORIZED" ] || return 0
 	if [ ! -f "$KEYS_FILE" ]; then cp "$AUTHORIZED" "$KEYS_FILE" || return 1; fi
 	if [ -f "$AUTHORIZED" ] && [ "$(readlink "$AUTHORIZED" 2>/dev/null)" != "$KEYS_FILE" ]; then
 		tmp=$KEYS_FILE.merge.$$
