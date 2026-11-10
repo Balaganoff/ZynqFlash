@@ -349,15 +349,10 @@
 						};
 
 						partition@2000000 {
-							reg = <0x2000000 0x9000000>;
+							reg = <0x2000000 0xde00000>;
 							label = "rootfs-ubi";
 						};
 
-						partition@b000000 {
-							read-only;
-							reg = <0xb000000 0x4e00000>;
-							label = "upgrade-reserved";
-						};
 
 						partition@fe00000 {
 							read-only;
