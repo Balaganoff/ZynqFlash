@@ -23,9 +23,17 @@ def profile(name):
 
 def connect(a):
     if not a.target:raise ValueError('--target is required')
-    return SSH(a.target,a.known_hosts,a.identity)
+    from .access import load
+    saved=load(ROOT,a.target)
+    return SSH(a.target,a.known_hosts or saved.get('known_hosts'),a.identity or saved.get('identity'))
 
 def audit_tool():
+    packaged=Path(__file__).parent/'resources/mtd-badblock-map.armv7'
+    if packaged.is_file():
+        from .manifest import sha256_file
+        metadata=json.loads((Path(__file__).parent/'data/target-tools.json').read_text())
+        if sha256_file(packaged)!=metadata[packaged.name]['sha256']:raise ValueError('packaged target audit tool checksum mismatch')
+        return packaged
     dest=ROOT/'build/stage14/mtd-badblock-map'
     if not dest.exists():
         dest.parent.mkdir(parents=True,exist_ok=True)
@@ -34,9 +42,29 @@ def audit_tool():
     return dest
 
 def parser():
-    p=argparse.ArgumentParser(prog='zynqflash',description='Profile-driven Buildroot/Linux and SDR NAND installer')
+    p=argparse.ArgumentParser(prog='zynqflash',description='Buildroot installer and profile-driven Zynq platform manager')
     p.add_argument('--version',action='version',version=__version__)
     sub=p.add_subparsers(dest='command')
+    install=sub.add_parser('install',help='plan/apply a firmware package using the existing NAND engine')
+    install.add_argument('--target',required=True,help='desired IPv4 address for UART installation; SSH also accepts a hostname')
+    install.add_argument('--profile',help='explicit profile; omitted selects a unique compatible profile from measured hardware')
+    install.add_argument('--variant',choices=['linux','sdr'],required=True)
+    install.add_argument('--data-size',default='auto',help='persistent UBIFS volume size: auto, none, or e.g. 48M (default: auto)')
+    install.add_argument('--components',help='comma-separated Buildroot components; automatically build missing components when using the catalog')
+    install.add_argument('--config',help='saved Buildroot configuration; automatically build a matching catalog-derived package')
+    install.add_argument('--package',help='ready firmware .pkg; omitted selects the bundled firmware catalog')
+    install.add_argument('--known-hosts')
+    install.add_argument('--identity')
+    install.add_argument('--state-dir',help='local private backups, recovery and transaction state')
+    install.add_argument('--board-id',help='expected compatibility fingerprint printed by a previous plan')
+    install.add_argument('--apply',action='store_true')
+    install.add_argument('--json',action='store_true',help='one final JSON result on stdout; plan and progress go to stderr')
+    install.add_argument('--bootstrap',choices=['auto','ssh','uart'],default='auto')
+    install.add_argument('--port',help='stable USB-UART by-id device')
+    install.add_argument('--prefix',type=int,default=24,help='RAM-installer IPv4 subnet prefix')
+    install.add_argument('--admin-password-env',help='environment variable for SDR administrator password; otherwise generate private per-install credentials')
+    install.add_argument('--stock-password-env',help='environment variable containing factory console password; never logged or saved')
+    install.add_argument('--reboot-from-ssh',action='store_true',help='request reboot over existing authenticated SSH before UART bootstrap')
     for command in ['detect','inspect','backup','build','customize','flash','verify','recover','logs','menu']:
         c=sub.add_parser(command)
         c.add_argument('--profile')
@@ -49,16 +77,113 @@ def parser():
         if command=='backup':
             c.add_argument('--raw',action='store_true');c.add_argument('--sd',help='explicit inspected /dev/mmcblkN');c.add_argument('--audit-tool')
         if command in {'build','customize'}:
-            c.add_argument('--variant',choices=['linux','sdr'],default='linux');c.add_argument('--config');c.add_argument('--from-source',action='store_true');c.add_argument('--authorized-key');c.add_argument('--menuconfig',action='store_true')
+            c.add_argument('--variant',choices=['linux','sdr'],default='linux');c.add_argument('--data-size',default='auto',help='persistent UBIFS volume size: auto, none, or e.g. 48M (default: auto)');c.add_argument('--components', help='Buildroot package groups; see docs/STAGE15.md');c.add_argument('--features',help='Stage 16 feature list, e.g. i2c,spi,gpio,oled-ssd1306,mqtt');c.add_argument('--config');c.add_argument('--from-source',action='store_true');c.add_argument('--authorized-key');c.add_argument('--menuconfig',action='store_true')
         if command=='verify':c.add_argument('--http-port',type=int,default=8073)
         if command=='recover':
+            c.add_argument('--package',help='ready package supplying the RAM installer; omitted uses the catalog')
+            c.add_argument('--uart-source',choices=['ymodem','sd','tftp'],default='ymodem')
+            c.add_argument('--state-dir');c.add_argument('--stock-password-env');c.add_argument('--prefix',type=int,default=24)
             c.add_argument('--method',choices=['ssh','uart','sd'],default='ssh');c.add_argument('--backup');c.add_argument('--ram-fit');c.add_argument('--port');c.add_argument('--serverip');c.add_argument('--boot-image')
         if command=='logs':c.add_argument('--directory',default='logs')
+    configure=sub.add_parser('configure',help='generate a board-aware Buildroot and hardware configuration')
+    configure.add_argument('--profile',default='antminer-s9-xc7010-v1.3')
+    configure.add_argument('--variant',choices=['linux','sdr'],default='linux')
+    configure.add_argument('--features',help='comma-separated platform features; omitted prompts interactively')
+    configure.add_argument('--output',help='configuration output directory')
+    hardware=sub.add_parser('hardware',help='list platform modules or inspect available Linux device nodes')
+    hardware.add_argument('--list',action='store_true',help='list declared modules and their validation state')
+    hardware.add_argument('--status',action='store_true',help='read-only inventory of current device nodes')
+    hardware.add_argument('--root',default='/',help='alternate sysfs/dev root for tests')
+    hardware.add_argument('--profile',default='antminer-s9-xc7010-v1.3',help='board resource policy for local peripheral actions')
+    hardware.add_argument('--gpio-read',type=int,help='read a GPIO offset (requires an enabled board-policy entry)')
+    hardware.add_argument('--gpio-write',help='set GPIO as OFFSET=0|1 (requires an enabled output policy)')
+    hardware.add_argument('--i2c-read',help='read BUS:ADDRESS:REGISTER[:LENGTH]')
+    hardware.add_argument('--i2c-write',help='write BUS:ADDRESS:REGISTER:HEXDATA')
+    hardware.add_argument('--spi-transfer',help='transfer HEXDATA to an explicit spidev node')
+    hardware.add_argument('--device',help='device node for --spi-transfer')
+    hardware.add_argument('--mock',action='store_true',help='use in-memory mock hardware; performs no physical I/O')
+    fpga=sub.add_parser('fpga',help='list FPGA profiles or validate a bitstream manifest')
+    fpga.add_argument('--list',action='store_true',help='list available FPGA profile records')
+    fpga.add_argument('--profile',help='FPGA profile id to validate')
+    fpga.add_argument('--board',default='antminer-s9-xc7010-v1.3',help='board profile id')
+    fpga.add_argument('--bitstream',help='local bitstream path')
+    fpga.add_argument('--manifest',help='JSON manifest with profile SHA256')
+    fpga.add_argument('--register',action='store_true',help='register a local bitstream SHA256 manifest without loading it')
+    fpga.add_argument('--apply',action='store_true',help='perform a qualified FPGA Manager load (all current profiles refuse)')
+    radio=sub.add_parser('radio',help='safe future HF transceiver API; TX is disabled')
+    radio.add_argument('--frequency-hz',type=int)
+    radio.add_argument('--mode',choices=['USB','LSB','CW','AM','FM'])
+    radio.add_argument('--ptt',choices=['on','off'])
+    storage=sub.add_parser('storage',help='show profile-specific NAND map and calculated UBIFS volume sizes')
+    storage.add_argument('--profile',default='antminer-s9-xc7010-v1.3')
+    storage.add_argument('--data-size',default='auto',help='auto, none, or size such as 48M')
+    storage.add_argument('--rootfs-image',help='measured rootfs.ubifs image used to reserve update headroom')
     return p
 
 def execute(a):
     cmd=a.command
+    if cmd=='storage':
+        from .storage import make_layout
+        pr=profile(a.profile)
+        candidates=[]
+        if a.rootfs_image:candidates=[Path(a.rootfs_image)]
+        else:
+            for variant in ('linux','sdr'):
+                p=ROOT/'build/stage14'/('v13-linux-current' if pr.board_id.endswith('v1.3') and variant=='linux' else 'v13-sdr' if pr.board_id.endswith('v1.3') else ('v12-linux-current' if variant=='linux' else 'v12-sdr'))/'package'/'rootfs.ubifs'
+                if p.is_file():candidates.append(p)
+        sizes=[p.stat().st_size for p in candidates if p.is_file()]
+        image_bytes=max(sizes,default=0)
+        layout=make_layout(pr,a.data_size,image_bytes)
+        result={'profile':pr.board_id,'status':'V1.2 read-only; V1.3 writable only with explicit install','nand_geometry':pr.nand['geometry'],'mtd_partitions':pr.nand['partitions'],'rootfs_image_bytes_used_for_calculation':image_bytes,'storage_layout':layout}
+        print(json.dumps(result,indent=2));return 0
+    if cmd=='install':
+        from .installer import run_install
+        if a.json:
+            from contextlib import redirect_stdout
+            with redirect_stdout(sys.stderr):result=run_install(a,ROOT)
+        else:result=run_install(a,ROOT)
+        print(json.dumps(result,indent=2));return 0
     if cmd=='menu':return menu()
+    if cmd=='hardware':
+        from .platform.registry import describe
+        from .platform.inventory import inventory
+        if a.status:
+            print(json.dumps(inventory(a.root),indent=2));return 0
+        actions=[a.gpio_read is not None,a.gpio_write is not None,a.i2c_read is not None,a.i2c_write is not None,a.spi_transfer is not None]
+        if not any(actions):
+            print(json.dumps({'modules':describe()},indent=2));return 0
+        if sum(actions)>1:raise ValueError('choose only one peripheral action per command')
+        from .platform.actions import run_action
+        print(json.dumps(run_action(a),indent=2));return 0
+    if cmd=='fpga':
+        from .platform.fpga import catalog,register_bitstream,validate_bitstream
+        if not a.profile:
+            print(json.dumps(catalog(),indent=2));return 0
+        if a.register:
+            if not a.bitstream:raise ValueError('--register requires --bitstream')
+            print(json.dumps(register_bitstream(ROOT,a.profile,a.board,a.bitstream),indent=2));return 0
+        if not a.bitstream or not a.manifest:raise ValueError('--profile validation requires --bitstream and --manifest')
+        result=validate_bitstream(a.profile,a.board,a.bitstream,json.loads(Path(a.manifest).read_text()))
+        if a.apply:raise ValueError('FPGA Manager loading is not enabled for any currently qualified profile')
+        print(json.dumps(result,indent=2));return 0
+    if cmd=='configure':
+        from .platform.configure import configure
+        selected=a.features
+        if selected is None:
+            selected=input('Features (comma-separated, blank for core only): ').strip()
+        output=Path(a.output) if a.output else ROOT/'configs/stage16'/f'{a.profile}-{a.variant}'
+        result=configure(ROOT,a.profile,a.variant,selected,output)
+        print(json.dumps({'output':str(output),'configuration':result},indent=2));return 0
+    if cmd=='radio':
+        from .platform.transceiver import TransceiverController
+        controller=TransceiverController()
+        if a.frequency_hz is not None:controller.set_frequency(a.frequency_hz)
+        if a.mode:controller.set_mode(a.mode)
+        if a.ptt:
+            try:controller.request_tx(a.ptt=='on')
+            except RuntimeError:
+                print(json.dumps(controller.state.__dict__,indent=2));raise
+        print(json.dumps(controller.state.__dict__,indent=2));return 0
     if cmd=='logs':
         for p in sorted(Path(a.directory).glob('*.jsonl'))[-20:]:print(p)
         return 0
@@ -70,6 +195,16 @@ def execute(a):
         if a.profile:qualify(pr,data);data['explicit_profile_verified']=pr.board_id
         if getattr(a,'output',None):Path(a.output).write_text(json.dumps(data,indent=2)+'\n')
         print(json.dumps(data,indent=2));return 0
+    if cmd=='build' and a.features:
+        from .platform.configure import configure
+        feature_dir=ROOT/'configs/stage16'/f'{pr.board_id}-{a.variant}'
+        configure(ROOT,pr.board_id,a.variant,a.features,feature_dir)
+        a.config=str(feature_dir/'buildroot.config')
+    if cmd in {'build','customize'} and a.components:
+        from .configuration import select
+        cfg=Path(a.config) if a.config else ROOT/'buildroot/external/configs'/pr.data['builder']['defconfig'].format(variant=a.variant)
+        saved=ROOT/'configs'/f'{pr.board_id}-{a.variant}-components.config'
+        a.config=str(select(cfg,saved,a.components))
     if cmd=='customize':
         output=Path(a.output or ('configs/'+pr.board_id+'-'+a.variant+'.config'));output.parent.mkdir(parents=True,exist_ok=True)
         cfg=ROOT/'buildroot/external/configs'/pr.data['builder']['defconfig'].format(variant=a.variant)
@@ -82,7 +217,22 @@ def execute(a):
         import shutil;shutil.copyfile(cfg,output);print(output);return 0
     if cmd=='build':
         stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-        result=builder.build(pr,a.variant,a.output or ROOT/'build/stage14'/f'{pr.board_id}-{a.variant}-{stamp}',config=a.config,reuse=not a.from_source,authorized_key=a.authorized_key)
+        result=builder.build(pr,a.variant,a.output or ROOT/'build/stage14'/f'{pr.board_id}-{a.variant}-{stamp}',config=a.config,reuse=not a.from_source,authorized_key=a.authorized_key,data_size=getattr(a,'data_size','auto'))
+        if a.features:
+            from .manifest import sha256_file
+            package=Path(result).parent/'package'
+            feature_dir=ROOT/'configs/stage16'/f'{pr.board_id}-{a.variant}'
+            for source,name in [(feature_dir/'platform.json','stage16-platform.json'),
+                                (feature_dir/'system.dts.fragment','system.dts.fragment'),
+                                (feature_dir/'rootfs-overlay/etc/zynqplatform/hardware-policy.json','hardware-policy.json')]:
+                if source.is_file():subprocess.run(['cp',str(source),str(package/name)],check=True)
+            metadata=firmware.verify(package,pr)
+            provenance=metadata.get('provenance',{})
+            provenance['stage16_platform_sha256']=sha256_file(package/'stage16-platform.json')
+            provenance['stage16_hardware_policy_sha256']=sha256_file(package/'hardware-policy.json')
+            firmware.seal(package,pr,a.variant,provenance)
+            firmware.verify(package,pr)
+            firmware.archive(package,result)
         print(result);return 0
     if cmd=='backup':
         out=a.output or ROOT/'backups/stage14'/datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
@@ -93,6 +243,8 @@ def execute(a):
         data['installation']=json.loads(s.run('cat /etc/zynqflash/installation.json'))
         if data['root_type']!='ubifs':raise ValueError('runtime root is not NAND UBIFS')
         if data['installation']['profile']!=pr.board_id:raise ValueError('runtime installation profile mismatch')
+        if data['installation'].get('data_enabled'):
+            data['data_storage']=s.run("set -e; grep ' /data ubifs ' /proc/mounts; ubinfo -d 0 -N data; df -k /data")
         if data['installation']['variant']=='sdr':
             role=s.run('if [ -s /etc/websdr/active-profile ]; then cat /etc/websdr/active-profile; else echo sdr; fi').strip()
             data['active_profile']=role
@@ -124,8 +276,8 @@ def execute(a):
     raise ValueError('unknown command')
 
 def menu():
-    labels=['Detect board','Inspect hardware','Backup NAND / SD','Build Linux','Build SDR Receiver','Customize Buildroot','Flash NAND','Verify installation','Recover board','View logs','Exit']
-    commands=['detect','inspect','backup','build','build','customize','flash','verify','recover','logs']
+    labels=['Detect board','Inspect hardware','Backup NAND / SD','Build Linux','Build SDR Receiver','Customize Buildroot','Flash NAND','Verify installation','Recover board','View logs','View NAND storage layout','Exit']
+    commands=['detect','inspect','backup','build','build','customize','flash','verify','recover','logs','storage']
     state={'target':'','profile':'antminer-s9-xc7010-v1.3','known_hosts':''}
     def ask(label,default=''):
         value=input(label+(f' [{default}]' if default else '')+': ').strip()
@@ -146,13 +298,18 @@ def menu():
         args=['--target',state['target']]
         if state['known_hosts']:args+=['--known-hosts',state['known_hosts']]
         return args
-    print('ZynqFlash 0.3')
+    print('ZynqFlash '+__version__)
+    print('Enter i for guided Linux / SDR installation; numbered items are expert tools.')
     while True:
         for i,label in enumerate(labels,1):print(f'{i}. {label}')
         try:
-            choice=int(ask('Select'))
-            if choice==11:return 0
-            if not 1<=choice<=10:continue
+            selection=ask('Select')
+            if selection.lower() in {'i','install'}:
+                from .installer import guided_install
+                guided_install();continue
+            choice=int(selection)
+            if choice==12:return 0
+            if not 1<=choice<=11:continue
             command=commands[choice-1];args=[command]
             if command=='logs':
                 logs=sorted(Path('logs').glob('*.jsonl'))[-20:]
@@ -167,6 +324,7 @@ def menu():
             if command in {'build','customize'}:
                 variant=('linux' if choice==4 else 'sdr') if command=='build' else ask('Variant linux/sdr','linux')
                 args+=['--variant',variant]
+                if command=='build':args+=['--data-size',ask('Persistent /data size (auto, none, or e.g. 48M)','auto')]
                 cfg=ask('Saved Buildroot config (blank uses default)')
                 if cfg:args+=['--config',cfg]
                 if command=='customize':args+=['--menuconfig']
@@ -177,6 +335,7 @@ def menu():
             if command=='backup':
                 sd=ask('SD whole-device path to include (blank: NAND only)')
                 if sd:args+=['--sd',sd]
+            if command=='storage':args+=['--data-size',ask('Calculate size for auto, none, or e.g. 48M','auto')]
             if command=='flash':
                 args+=['--package',ask('Firmware .pkg path')]
                 if main(args):continue
@@ -185,7 +344,14 @@ def menu():
             if command=='recover':
                 method=ask('Recovery method ssh/uart/sd','ssh');args+=['--method',method]
                 if method=='ssh':args+=connection()+['--backup',ask('Checked backup directory')]
-                elif method=='uart':args+=['--port',ask('Stable UART device path'),'--ram-fit',ask('RAM FIT filename on SD/TFTP')]
+                elif method=='uart':
+                    args+=['--target',ask('Desired RAM installer IPv4 address',state['target'])]
+                    port=ask('Stable UART device path (blank auto-selects one adapter)')
+                    if port:args+=['--port',port]
+                    image=ask('Local recovery FIT (blank selects the bundled kit)')
+                    if image:args+=['--ram-fit',image]
+                    saved=ask('Checked backup to restore (blank boots RAM only)')
+                    if saved:args+=['--backup',saved]
                 else:args+=['--ram-fit',ask('Local recovery.itb'),'--boot-image',ask('Qualified SD BOOT.BIN'),'--output',ask('New SD staging directory')]
                 if method!='sd' and ask('Apply recovery? y/n','n').lower()=='y':args+=['--apply']
             rc=main(args);print('Completed' if rc==0 else f'Failed ({rc})')
