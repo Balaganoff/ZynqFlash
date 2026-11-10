@@ -32,7 +32,7 @@ def verify(directory, profile=None):
         if p.stat().st_size!=row['size_bytes'] or sha256_file(p)!=row['sha256']: raise ManifestError('artifact hash/size mismatch '+name)
     required={'board-profile.json','rootfs.ubi','rootfs.ubifs','zImage','system.dtb','boot-image.bin','buildroot.config'}
     if not required<=seen: raise ManifestError('incomplete firmware package')
-    if data.get('storage_layout',{}).get('data_volume') and 'data.ubifs' not in seen:
+    if (data.get('storage_layout') or {}).get('data_volume') and 'data.ubifs' not in seen:
         raise ManifestError('firmware declares /data without a UBIFS volume image')
     bundled=json.loads((directory/'board-profile.json').read_text())
     if profile and bundled!=profile.data: raise ManifestError('bundled profile differs from trusted local profile')
