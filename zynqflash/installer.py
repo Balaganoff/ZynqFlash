@@ -12,6 +12,7 @@ import re
 import shlex
 import subprocess
 import tempfile
+import shutil
 import time
 from . import firmware
 from .engines.nand import flash, journal
@@ -82,7 +83,12 @@ def bootstrap(target, profile, recovery, state, port, identity=None, prefix=24, 
     settings = json.loads((Path(__file__).parent/'data/bootstrap-profiles.json').read_text())
     if profile.board_id not in settings:
         raise ValueError('factory UART bootstrap is not qualified for this profile')
-    SSH(target).guard_write()  # protect reference before any reset or console command
+    transport=SSH(target)
+    transport.guard_write()  # protect reference before any reset or console command
+    target=transport.host
+    address=ipaddress.IPv4Interface(f'{target}/{prefix}')
+    if address.network.prefixlen<31 and address.ip in {address.network.network_address,address.network.broadcast_address}:
+        raise ValueError('UART target must be a usable IPv4 host address')
     from .legacy_fit import compatible_fit
     legacy=Path(state)/'recovery-legacy.itb'
     legacy.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
@@ -90,7 +96,9 @@ def bootstrap(target, profile, recovery, state, port, identity=None, prefix=24, 
     with Bootloader(port, settings[profile.board_id], Path(state)/'bootstrap-uart.bin') as boot:
         print('Waiting for original U-Boot. If stock SSH is unavailable, reset the board once.', flush=True)
         boot.stop_autoboot(reboot=(lambda: boot.reboot_stock(stock_password)) if stock_password is not None else reboot)
-        (Path(state)/'source-environment.json').write_text(json.dumps({'observed_before_reboot':getattr(boot,'source_evidence',[]),'note':'An unobserved source OS is not proof of factory installation'},indent=2)+'\n')
+        observation=Path(state)/'source-environment.json'
+        if getattr(boot,'source_evidence',[]) or not observation.exists():
+            observation.write_text(json.dumps({'observed_before_reboot':getattr(boot,'source_evidence',[]),'note':'An unobserved source OS is not proof of factory installation'},indent=2)+'\n')
         address = boot.load_ram(legacy, lambda n,t: print(f'RAM installer: {n}/{t}', flush=True))
         boot.boot_fit(address)
         trace = boot.until(lambda b: b'login:' in b or b'Kernel panic' in b, 120)
@@ -114,7 +122,7 @@ def install(ssh, profile, package, *, variant, state, apply=False, board_id=None
             built=set((Path(directory)/'buildroot.config').read_text().splitlines())
             missing=[name for name in sorted(requested) if any(symbol+'=y' not in built for symbol in COMPONENTS[name])]
             if missing:raise ValueError('ready package lacks requested build-time components: '+', '.join(missing))
-        if config and hashlib.sha256(Path(config).read_bytes()).digest()!=hashlib.sha256((Path(directory)/'buildroot.config').read_bytes()).digest():
+        if config and hashlib.sha256(Path(config).read_bytes()).hexdigest() not in {hashlib.sha256((Path(directory)/'buildroot.config').read_bytes()).hexdigest(),data.get('provenance',{}).get('requested_config_sha256')}:
             raise ValueError('custom Buildroot config does not match ready package; build a matching package before installation')
         if data['variant'] != variant:
 
@@ -142,6 +150,17 @@ def install(ssh, profile, package, *, variant, state, apply=False, board_id=None
             from .engines.nand import enter_ram
             import secrets
             enter_ram(ssh)
+            # Migrate the metadata of our shipped roles while preserving receiver settings.
+            for role in ['sdr','diagnostic','analyzer','home','transceiver']:
+                remote='/etc/websdr/profiles.d/'+role+'.json'
+                text=ssh.run('cat '+remote+' 2>/dev/null || true')
+                if text.strip():
+                    document=json.loads(text)
+                    if document.get('board')!=profile.board_id:
+                        document['board']=profile.board_id
+                        with tempfile.NamedTemporaryFile(mode='w') as updated:
+                            json.dump(document,updated,indent=2);updated.flush()
+                            ssh.upload(updated.name,remote)
             existing=ssh.run('test ! -f /etc/websdr/admin.json || echo present').strip()
             if not existing or admin_password is not None:
                 defaults=json.loads((Path(directory)/'admin-defaults.json').read_text())
@@ -158,7 +177,7 @@ def install(ssh, profile, package, *, variant, state, apply=False, board_id=None
                     ssh.upload(out.name,'/etc/websdr/admin.json')
                 print('SDR administrator access saved privately in '+str(private),flush=True)
         result=flash(ssh,profile,directory,apply=apply,backup_dir=state/'nand-backup',log=log,audit_tool=audit_tool)
-        if not apply:return result
+        if not apply:return {**result,'compatibility_id':identity,'id_is_unique_serial':False}
         if reboot:
             try:ssh.run('reboot',mutate=True,timeout=10)
             except Exception:pass
@@ -191,15 +210,18 @@ def guided_install():
     print('Install Linux or SDR Receiver from factory NAND')
     print('V1.3 factory bootstrap is under physical qualification; V1.2 factory bootstrap is not qualified.')
     target=ask('Board IPv4 address')
-    profile=ask('Hardware profile','antminer-s9-xc7010-v1.3')
     variant=ask('Variant linux/sdr','sdr')
-    components=ask('Additional ready-package components (comma separated; blank uses base)')
+    components=ask('Additional components (comma separated; blank uses base)')
     ports=sorted(Path('/dev/serial/by-id').glob('*'))
-    for port in ports:print('UART: '+str(port))
-    port=ask('USB-UART path',str(ports[0]) if len(ports)==1 else '')
-    password=getpass.getpass('Factory console password (blank: wait for physical reset): ')
-    args=['install','--target',target,'--profile',profile,'--variant',variant,
-          '--bootstrap','uart','--port',port,'--apply']
+    port=''
+    if len(ports)==1:
+        port=str(ports[0]);print('UART selected: '+port)
+    elif len(ports)>1:
+        for candidate in ports:print('UART: '+str(candidate))
+        port=ask('Select USB-UART path')
+    password=getpass.getpass('Factory console password (blank: existing SSH or physical reset): ')
+    args=['install','--target',target,'--variant',variant,'--apply']
+    if port:args+=['--port',port]
     if components:args+=['--components',components]
     variable='ZYNQFLASH_INTERACTIVE_STOCK_PASSWORD'
     saved=os.environ.get(variable)
@@ -210,3 +232,98 @@ def guided_install():
     finally:
         if saved is None:os.environ.pop(variable,None)
         else:os.environ[variable]=saved
+
+
+def probe_factory(port,state,password=None,reboot=None):
+    """Find a single qualified profile through actual original-U-Boot measurements."""
+    settings=json.loads((Path(__file__).parent/'data/bootstrap-profiles.json').read_text())
+    if not settings:raise ValueError('no qualified factory bootstrap profiles')
+    state=Path(state);state.mkdir(parents=True,exist_ok=True,mode=0o700)
+    with Bootloader(port,next(iter(settings.values())),state/'factory-probe-uart.bin') as boot:
+        print('Measuring factory bootloader, RAM, NAND and PS device ID through UART',flush=True)
+        boot.stop_autoboot(reboot=(lambda:boot.reboot_stock(password)) if password is not None else reboot)
+        matches=[]
+        for name,configuration in settings.items():
+            boot.settings=configuration
+            try:measurement=boot.inventory()
+            except BootstrapError:continue
+            matches.append((name,measurement))
+        if len(matches)!=1:raise ValueError('no unique qualified factory profile; no NAND write was sent')
+        (state/'hardware-probe.json').write_text(json.dumps({'profile':matches[0][0],'measurements':matches[0][1],'pcb_silkscreen_identified':False},indent=2)+'\n')
+        (state/'source-environment.json').write_text(json.dumps({'observed_before_reboot':getattr(boot,'source_evidence',[])},indent=2)+'\n')
+        return matches[0][0]
+
+
+def run_install(a,root):
+    """Select an authenticated SSH or original-U-Boot UART path automatically."""
+    from datetime import datetime,timezone
+    from .cli import profile,connect,audit_tool
+    from .catalog import ready_package
+    from .access import remember
+    root=Path(root)
+    state=Path(a.state_dir or root/'build/stage15/install'/datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
+    def credential(variable):
+        if not variable:return None
+        if variable not in os.environ:raise ValueError('credential environment variable is not set: '+variable)
+        return os.environ[variable]
+    password=credential(a.stock_password_env);admin_password=credential(a.admin_password_env)
+    ssh=connect(a)
+    if a.apply:ssh.guard_write()
+    measured=None;authenticated=False;ours=False
+    if a.bootstrap in {'auto','ssh'} or not a.profile:
+        try:
+            installed=ssh.run('cat /etc/zynqflash/installation.json 2>/dev/null || true',timeout=10)
+            authenticated=True
+            if installed.strip():
+                json.loads(installed);measured=inspect(ssh);ours=True
+            else:
+                candidate=inspect(ssh)
+                if candidate.get('ram_state')=='ZYNQFLASH_RAM_READY' and candidate.get('root_type') in {'rootfs','tmpfs'}:
+                    measured=candidate;ours=True
+        except Exception:pass
+    mode=a.bootstrap
+    if mode=='auto':mode='ssh' if ours else 'uart'
+    if mode=='ssh' and not ours:raise ValueError('SSH migration requires ZynqFlash Linux or a qualified RAM installer; use auto/UART for factory firmware')
+    pr=profile(a.profile) if a.profile else None
+    if pr is None and measured is not None:
+        matches=[]
+        for path in sorted((Path(__file__).parent/'data').glob('antminer*.json')):
+            candidate=profile(str(path))
+            try:qualify(candidate,measured)
+            except ValueError:continue
+            matches.append(candidate)
+        if len(matches)==1:pr=matches[0]
+    if pr is not None and measured is not None:qualify(pr,measured)
+    def reboot():
+        try:ssh.run('reboot',mutate=True,timeout=10)
+        except Exception:pass
+    callback=reboot if a.reboot_from_ssh or (mode=='uart' and authenticated) else None
+    if mode=='uart':
+        if not a.apply:raise ValueError('factory UART detection/bootstrap requires --apply for the reboot/RAM step; no NAND write occurs before the transaction plan')
+        if not a.port:
+            ports=sorted(Path('/dev/serial/by-id').glob('*'))
+            if len(ports)!=1:raise ValueError('select one stable UART using --port; multiple or no serial adapters found')
+            a.port=str(ports[0])
+        if pr is None:
+            pr=profile(probe_factory(a.port,state,password,callback))
+            callback=None;password=None  # probe leaves the original U-Boot at its prompt
+    if pr is None:raise ValueError('hardware profile is ambiguous; select --profile explicitly')
+    print('Compatible hardware profile: '+pr.board_id+'; transport: '+mode,flush=True)
+    package=a.package
+    if not package:
+        package=ready_package(root,pr.board_id,a.variant)
+        if a.components or a.config:
+            from .pipeline import build_custom
+            package=build_custom(root,pr,a.variant,package,components=a.components,config=a.config)
+    if mode=='uart':
+        with tempfile.TemporaryDirectory() as directory:
+            firmware.unpack(package,directory);firmware.verify(directory,pr)
+            state.mkdir(parents=True,exist_ok=True,mode=0o700)
+            recovery=state/'recovery.itb';shutil.copyfile(Path(directory)/'recovery.itb',recovery)
+        ssh=bootstrap(a.target,pr,recovery,state,a.port,a.identity,a.prefix,callback,password)
+    if a.apply and mode=='uart':remember(root,ssh,state)
+    result=install(ssh,pr,package,variant=a.variant,state=state,apply=a.apply,
+                   board_id=a.board_id,audit_tool=audit_tool() if a.apply else None,
+                   components=a.components,config=a.config,admin_password=admin_password)
+    if a.apply:remember(root,ssh,state)
+    return result

@@ -9,36 +9,126 @@
       "parts": [
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-000.bin",
-          "size_bytes": 2097152,
-          "sha256": "74a331880f2e55ff3bd18803ee55d919d3e9506d7f7f7c5f36acdb60f9d5550b"
+          "size_bytes": 524288,
+          "sha256": "e492a004c8d586251a34ff5efb727eefab764303ccc552e1fac7f8fb58c1e5d5"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-001.bin",
-          "size_bytes": 2097152,
-          "sha256": "37b4d96a7130bb97eaef1c8f6e4e0a7b1f8cc2ae4497baeb74c181448ba5b227"
+          "size_bytes": 524288,
+          "sha256": "e5ed1be2fd393e88022d349784de95abcac72f13a41defb598d964ff97475b41"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-002.bin",
-          "size_bytes": 2097152,
-          "sha256": "951a2fac7adb383af6f882b5e940529e61903cdba4c3675a476b87beb052c88a"
+          "size_bytes": 524288,
+          "sha256": "3e7d55767f2391c33729fd38e2ac235646165f6df504bbb505c088ca98f205a3"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-003.bin",
-          "size_bytes": 2097152,
-          "sha256": "bad84ef2232a91cbc2dd28ceebadac2429193bd7efcc1f0e8d3aea6273c09743"
+          "size_bytes": 524288,
+          "sha256": "bc0d7b492cafe092e8e70c1be87db50a1510fe77081f102396df73df812bd826"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-004.bin",
-          "size_bytes": 2097152,
-          "sha256": "10391d717b095adfe82db64defdda4c36be2889c54c5a8f369a76d10e3027086"
+          "size_bytes": 524288,
+          "sha256": "2d54d48594e2dcd7d045039a8eb61491605c64562b2f677e7021b321380eb05e"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-005.bin",
-          "size_bytes": 2097152,
-          "sha256": "66afd073b39fb2a0b9f6c9fecbb31b153784019bdcde7859094b4b91aab160e6"
+          "size_bytes": 524288,
+          "sha256": "339e4b19acccaac4f6f3659fd8b005d3ba314b2153eee277f77a3ecd3d98c9d8"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-006.bin",
+          "size_bytes": 524288,
+          "sha256": "d552226c2d871b5f08e1a268f224227bd665084b29f028ce552d27af9493b03f"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-007.bin",
+          "size_bytes": 524288,
+          "sha256": "78e5ff2c0d452c24379bc838e5b6504320c54ac39e8d6902f6bbf667eb734d93"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-008.bin",
+          "size_bytes": 524288,
+          "sha256": "028e9b63e35c604902384446f16fa11a1563e32b4145e93fe869794c35a4d01a"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-009.bin",
+          "size_bytes": 524288,
+          "sha256": "83962372571fcc0324187aec90a5b2c5d0e4e9d017bd1efbe11480be21f436ff"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-010.bin",
+          "size_bytes": 524288,
+          "sha256": "7a03cf3ef4c0fc32ceb163cd9ab874662e42b22b7bef01309f51c1fff39868cc"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-011.bin",
+          "size_bytes": 524288,
+          "sha256": "11f51863207326a2ccdd9f6ec161f2f6e4b2461df9ad4d32c2fe46bed0c69c57"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-012.bin",
+          "size_bytes": 524288,
+          "sha256": "b15e6213f7286cfe8dd7700b96a86943040b3b2f21c72f0584633f3ce390486b"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-013.bin",
+          "size_bytes": 524288,
+          "sha256": "935654ad0525cf86410abfbb4f264a35144275e41cc0489c4998a19475bab51f"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-014.bin",
+          "size_bytes": 524288,
+          "sha256": "c5b6e2c0157a971ec01feeefcfd633124ebbe5f22f81593da4ae7e62ea93fde2"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-015.bin",
+          "size_bytes": 524288,
+          "sha256": "3d5b007fc8ad8fd372184c67b8351d68cb99583a83a913cb18bc7dd05ab5f74e"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-016.bin",
+          "size_bytes": 524288,
+          "sha256": "65602d0e3460cda5e56d5319a539fd00ee4913ebf6d6bba05e3f5dea70656206"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-017.bin",
+          "size_bytes": 524288,
+          "sha256": "14cb99c71dd863f4e97c467637edb81d76f8bb053b0825615fe82498c4fc0c63"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-018.bin",
+          "size_bytes": 524288,
+          "sha256": "6aa886e7f108f94d6656faadaa935e29905be6f6b6f46cca50ec35f86b231a5d"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-019.bin",
+          "size_bytes": 524288,
+          "sha256": "e787c5d1bf574e4409fa823bf5395496281a88df1d65a5a477ce879029ee7b50"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-020.bin",
+          "size_bytes": 524288,
+          "sha256": "12603d8b78636c581c1c6d3f36232906c9e1306b838a4ba00005a33e06e186ca"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-021.bin",
+          "size_bytes": 524288,
+          "sha256": "45e099e3dfa7219d5037a0756b82c1b11b79240c0a75ba343dd9d6de8aae2207"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-022.bin",
+          "size_bytes": 524288,
+          "sha256": "715a5100c0952c6141ab59e69c7e874a2eb054bd95d2244eb611198e9f59f14e"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-023.bin",
+          "size_bytes": 524288,
+          "sha256": "713d287d8e6759e36a44f35229ffc23046a3f5f753b746abfbf77c4a0839b5b9"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-024.bin",
           "size_bytes": 262832,
           "sha256": "4a22a3496b1971648f21ce43121344adae6f31b2b4ee22a26a499b62d313fc19"
         }
@@ -48,143 +138,543 @@
     {
       "profile": "antminer-s9-xc7010-v1.3",
       "variant": "sdr",
-      "sha256": "507f8203594782dbdcf1783419640e433f30d0765ec14871287e2b02665253a9",
-      "size_bytes": 55909836,
+      "sha256": "0247b1c149584f375ae84d2a0fa08ef0fc8a61c4e3264c0a151133b8867adbf9",
+      "size_bytes": 55911836,
       "parts": [
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-000.bin",
-          "size_bytes": 2097152,
-          "sha256": "095bec3cfb225492a275380a7f30b0e8e81d27fbfcdd85d70f2e00191ca779ff"
+          "size_bytes": 524288,
+          "sha256": "f2d39564b4e3f91a93bee609b8ba7c8c79e520310f8226cda88747a1d2bf0d29"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-001.bin",
-          "size_bytes": 2097152,
-          "sha256": "d2c95cf3424ecdd05587e5cdce7b90cbde60dcb5f708c6528d41d8c2f6c58afd"
+          "size_bytes": 524288,
+          "sha256": "1f8acf3bc606360124c239ada67f2838b3a9a8fc22e6b8c3b85bc7c2491f6856"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-002.bin",
-          "size_bytes": 2097152,
-          "sha256": "b0e3f54d61f07fc703484f56cf39aa32327e702aa74590e44abc959c3272421c"
+          "size_bytes": 524288,
+          "sha256": "9996801d2e9a5cc6a911dc83d50122c985b0b7b4ff66ef2c6c615c9b7b3a229d"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-003.bin",
-          "size_bytes": 2097152,
-          "sha256": "0b3b490672d28806c7b935444f1f4c0ed18f65e259023ca9dcb16eb09d4c1d97"
+          "size_bytes": 524288,
+          "sha256": "c8125244b46a97441e03e648f057a79b71d9b3c45f592ee02f98e77395c5a50b"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-004.bin",
-          "size_bytes": 2097152,
-          "sha256": "09a81b647d147bbbd090a184471c540c88c9dc005eedbc63c70eb81fc85910b7"
+          "size_bytes": 524288,
+          "sha256": "6a3bbb0e1f5b850106a4caf5fb760e31a3d25c910ec80cc8afec43d38bae91d1"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-005.bin",
-          "size_bytes": 2097152,
-          "sha256": "f05bcea163800df5b119d29aa232a31baa502224e5ee9a0ec3e3387da48fd522"
+          "size_bytes": 524288,
+          "sha256": "019eaa387a1525fc4994addf9607b3416c3840601bb66dc05952323bb2858c56"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-006.bin",
-          "size_bytes": 2097152,
-          "sha256": "ac1dd6bed842bc4b76da960e35ba1a26ae589d208950a72dd7deca9c26fa8dd0"
+          "size_bytes": 524288,
+          "sha256": "82aef6f7a484d10d48cd6cf96d9dcb9ce5f94e8c67a981193dc05843f67ef0d1"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-007.bin",
-          "size_bytes": 2097152,
-          "sha256": "5bda5250898fc2282a5757a366b1b33254b1f9c1e83778445ed2f1cecebb6c7d"
+          "size_bytes": 524288,
+          "sha256": "344c8627a979e4d88e560420b902717a6aff2b272114ff6df6f3007a4e10cf52"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-008.bin",
-          "size_bytes": 2097152,
-          "sha256": "feb54c0155a5e137ecac66e081e1c0de898e627533d8fbd1592a38ca3252cb61"
+          "size_bytes": 524288,
+          "sha256": "b097c38b8745df687326d4103f7700a9296faf9b2ec240b8ccf19632565ee999"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-009.bin",
-          "size_bytes": 2097152,
-          "sha256": "a3de44ffef48e826a3881cefee3201ac4e6b95b68cbd501374edcc4090752d9b"
+          "size_bytes": 524288,
+          "sha256": "f19db76c032342950332e08d4a89a030484c9d95a2120a6afa78414b6a486777"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-010.bin",
-          "size_bytes": 2097152,
-          "sha256": "e8e83164f1bc8a6b7fa57b7f3d83d6cb90335ae26b6957163744c94cd158c583"
+          "size_bytes": 524288,
+          "sha256": "9ddcec661420e397d9e3aa52afaa10cbbfb1134e023f479cc53a888a45fbb75a"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-011.bin",
-          "size_bytes": 2097152,
-          "sha256": "983546ddcfdcc77c14c6c2473c1325be1de4f5447576ddfc900b6e1406c47a53"
+          "size_bytes": 524288,
+          "sha256": "69bd62b77b45bbd19271808140d0ddfe7e86cae71b419b41e2fb7bd521ce428c"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-012.bin",
-          "size_bytes": 2097152,
-          "sha256": "63294f01247403ba32d3ab0b9751f005ec2edb8602309047141b6dadd3f54bd5"
+          "size_bytes": 524288,
+          "sha256": "1ee92148d5f1c8e9ef05107e0c8406c08e3a9cc69faa550e129ad4463dd0d71c"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-013.bin",
-          "size_bytes": 2097152,
-          "sha256": "8747b326d52297614036f45ded36d11a5bbf47951b274edc82acc49a65d3298d"
+          "size_bytes": 524288,
+          "sha256": "5fbe02656fe6646e08e5741553dcd044a7e918af50361d0f5e26fe66ad9cfe84"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-014.bin",
-          "size_bytes": 2097152,
-          "sha256": "9b13b6b8cbf7608e99bd69633f4d8051d630f26593fe46ab867021c8bb278eb5"
+          "size_bytes": 524288,
+          "sha256": "1ff3746f60a615287232d435f66c3dcae6e6a5c33e85e3ae8490751515b210cd"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-015.bin",
-          "size_bytes": 2097152,
-          "sha256": "dbc496ca0ff030594ab444d1b47fca11bb69f6df1d7f4330ae6c2cd2a65353a1"
+          "size_bytes": 524288,
+          "sha256": "7839b52ae7458656e63f8e8910e6d509e39b1fe2035278f82d1bcac7fd96cc61"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-016.bin",
-          "size_bytes": 2097152,
-          "sha256": "72796d87885e57caa588f4ce90bcc214b487637ae3d24602e7f22a2b682d9fdc"
+          "size_bytes": 524288,
+          "sha256": "330616aa94c56609e414565b6c57e9b2da6b1dc0aab76fa7bdfdd935df9c71df"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-017.bin",
-          "size_bytes": 2097152,
-          "sha256": "81bf930eaf2457bddd57c08f1b95aaf66b8625ffc4205497f4a277a4ead73abc"
+          "size_bytes": 524288,
+          "sha256": "90b5fd398e4232f77fcb0bcbeffc0d3dff009c9554e8faf7cba01eb406320d05"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-018.bin",
-          "size_bytes": 2097152,
-          "sha256": "d4e27f18110d1ae4425b45ddee36f287e6496b98f34ed50154348cbabe1385c6"
+          "size_bytes": 524288,
+          "sha256": "464d60ca341ead06b508cc743d67a58949bf231246e4e8015f6b36a0785fd994"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-019.bin",
-          "size_bytes": 2097152,
-          "sha256": "40a0aaf807e8d978c150f30a18b6f0618d5cf9c92bc1d108099747a8cc237d3f"
+          "size_bytes": 524288,
+          "sha256": "41df16096c173bd04e8b70acc9b84c48a06402e04f9809444f607d70af76bf9c"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-020.bin",
-          "size_bytes": 2097152,
-          "sha256": "dcd3e2df5bcb91b0209467f6ca6608c4e1d86d30a79843e237bddefe01c91fa5"
+          "size_bytes": 524288,
+          "sha256": "462060bc5dace95a6abe82d217b3cec07bb08dc0d11411b824f2638eec0de0e6"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-021.bin",
-          "size_bytes": 2097152,
-          "sha256": "823882cd26ed6a7d66e72bc707a56cee11a0a45b620ce5abdf8f3ff305dcdc6a"
+          "size_bytes": 524288,
+          "sha256": "0b04659947b6aee35c5d9f0f4dd72ff26911a30b45551ce34e8f77035938cf6c"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-022.bin",
-          "size_bytes": 2097152,
-          "sha256": "4ae0cd1f886dd48f84a23926f1526fd0a00221b443ef413902fa6aa9da81d48b"
+          "size_bytes": 524288,
+          "sha256": "ebe6fa5991976aafcad068ee8829773341aee47c5acb6f80b65d4f51cd84b0e2"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-023.bin",
-          "size_bytes": 2097152,
-          "sha256": "2c241f7b0605fcf86b540a66f456685eb75693f4f0144f20745cbe94b03d3b5e"
+          "size_bytes": 524288,
+          "sha256": "20ffd9612bb2a9cd19cee5e4cd6fabb12c4491a63022953917f063359de58459"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-024.bin",
-          "size_bytes": 2097152,
-          "sha256": "9816fcb5003e5b954d614d072409a0f3cd3f554aed00fd8490ca6ed6e040e619"
+          "size_bytes": 524288,
+          "sha256": "b00f4f630c836fdc986393f89b99a0bc72fe3e6385e1899a85dc6e62785dd130"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-025.bin",
-          "size_bytes": 2097152,
-          "sha256": "120ea8594c2556baba298b77a04f780638c7d11ebf51952961a0545afa6ec71e"
+          "size_bytes": 524288,
+          "sha256": "bc66621413843ab03ed4467e514de0dc34a3ba83a65a78f1ddbfb14429318cd7"
         },
         {
           "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-026.bin",
-          "size_bytes": 1383884,
-          "sha256": "3cde45b1fe0b7464228b2b596106177d6eed7a78f9d0d67248bbddaa1524a917"
+          "size_bytes": 524288,
+          "sha256": "e84e31bca7eb80f06aaa5c011398dd823979532d8bf3b57a417b5574938a0fd3"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-027.bin",
+          "size_bytes": 524288,
+          "sha256": "3e95b28882bfd6ba26ea6259110735bcf6df6a11cf7a37529e52c1ed5d459d2c"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-028.bin",
+          "size_bytes": 524288,
+          "sha256": "866f81a84b7d06b4f019ec81f18d45b37dffa13ceac2f4ab83e9612d681583bf"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-029.bin",
+          "size_bytes": 524288,
+          "sha256": "d26861156ce222ce91d486c939f927c7e4e831c5fb476176b1734b83a62fb3d5"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-030.bin",
+          "size_bytes": 524288,
+          "sha256": "55253552a930a18e81d16ed07edf225731cee138e436387b5defba68291a7e91"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-031.bin",
+          "size_bytes": 524288,
+          "sha256": "1312f923faf73e261e47575ab61b1b57e7c21b4a5282a6d83dfad0707f881568"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-032.bin",
+          "size_bytes": 524288,
+          "sha256": "82c6c0918e4aea0079b218e6b30cbccd1394bd1cb9e1c3710d014f5dacd166c2"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-033.bin",
+          "size_bytes": 524288,
+          "sha256": "2ff208b10763219abc6a446f89f24a953ec4bfd563f55d964823d8aaa9da30b4"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-034.bin",
+          "size_bytes": 524288,
+          "sha256": "b54502aaa94e4434a33d0f91fd1f32a30a8eb3fd9564f7e190966743e7f4b918"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-035.bin",
+          "size_bytes": 524288,
+          "sha256": "2b79ebdc8bc24890c4ff84f676193889daf3a26245260db25558a32774ff42a1"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-036.bin",
+          "size_bytes": 524288,
+          "sha256": "cfce7c7f84999d68d192cb0dca7136332d384224ac7061a9d0cae2c6bb4851ad"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-037.bin",
+          "size_bytes": 524288,
+          "sha256": "45b813e4e552a547d72412256fb4d1cde57b0c00b62d06cb751e677d1224fc52"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-038.bin",
+          "size_bytes": 524288,
+          "sha256": "b855475e6184e31584e96ed25bbe649ab92283c76c6e312ae9a27cf2879bf3b8"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-039.bin",
+          "size_bytes": 524288,
+          "sha256": "114ccb7a9edcc0ca835cffa49c9ca7c02eae2e0896da23169c1882077dea171b"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-040.bin",
+          "size_bytes": 524288,
+          "sha256": "d95b7681a6cbb39f9c00949f35da2c669a3656343319a166ea3eea87554c5dab"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-041.bin",
+          "size_bytes": 524288,
+          "sha256": "936fe1cffc70b9bcab3b4a73e13240e696aee480ed2bd77be33dbaca65160d5a"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-042.bin",
+          "size_bytes": 524288,
+          "sha256": "233326db03e0e047cc3929209ffcaa72831acdfc52acf4f850f3933c5cf97243"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-043.bin",
+          "size_bytes": 524288,
+          "sha256": "a59dbc34899f3827db20c424bb7694cf860f3b474e4043ec99c8bff06705f1e1"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-044.bin",
+          "size_bytes": 524288,
+          "sha256": "f06dd3fcc8d0716f953c96436d43fa3a4ae61323298e2d03ec50af92ed845afb"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-045.bin",
+          "size_bytes": 524288,
+          "sha256": "aedf90612113195920d7be7491b04b1fc49169447cc396849f117ea2cf03d045"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-046.bin",
+          "size_bytes": 524288,
+          "sha256": "652e3754692401bb64d567a18a098da5dd8f72cc55b576f43318897c73f956b0"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-047.bin",
+          "size_bytes": 524288,
+          "sha256": "8236fd96d35913e96da012ce955b69a1c303e9b88dbd086f752635102f4a7b64"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-048.bin",
+          "size_bytes": 524288,
+          "sha256": "26519df56d057c0aaa8ef0fb5bd9dc966ac2dc5c3999db0d6cd6afe9bcb675be"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-049.bin",
+          "size_bytes": 524288,
+          "sha256": "b3b606c5a49d71a9931f42f1366d6ed263b497adb10ec9d04d70c9082b111a1c"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-050.bin",
+          "size_bytes": 524288,
+          "sha256": "c9e41f59487f426f63c276129dee10469d42a883b1389fb91808cf912faddb7a"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-051.bin",
+          "size_bytes": 524288,
+          "sha256": "264399ed1a96cfa01dfed93986188aef4e41bd84a448e94900bd2d7d1a6a835a"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-052.bin",
+          "size_bytes": 524288,
+          "sha256": "88c1746f819da53deec36a1535029b7c3be659f3b4f4dd612268830cfdd6dae6"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-053.bin",
+          "size_bytes": 524288,
+          "sha256": "85b0325f3c9d177910cd85fadd11129d1c40909e311c5b16853047b0b2a00272"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-054.bin",
+          "size_bytes": 524288,
+          "sha256": "4bfbaea0b41be290d4487bb8bb5c1ff7f0ae5934f68e60dd44f0a495921d52c6"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-055.bin",
+          "size_bytes": 524288,
+          "sha256": "fae67882527bd6e26e01a33f492046245396517e85d104fe774991ced5426d31"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-056.bin",
+          "size_bytes": 524288,
+          "sha256": "e18488731b041e363064947399b131048be30f9f83663320f5f5e528d7bf6026"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-057.bin",
+          "size_bytes": 524288,
+          "sha256": "fb1278e10b7094fba7d3d366e7d61f4c4adf707650f22c60f8d32cbeb2ec3043"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-058.bin",
+          "size_bytes": 524288,
+          "sha256": "c51c1dacb991cad0532cbb066f149cf498486097c081fafec50316b4f9c99bef"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-059.bin",
+          "size_bytes": 524288,
+          "sha256": "f25797dc0c9cfba3ac8a9c0b1134521f42743c1e28f4ead7bcc0f36e9dbc9081"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-060.bin",
+          "size_bytes": 524288,
+          "sha256": "fbd2dbe5228d5c87d5078c235675936a9d20529830df994bc078807ebd9afd85"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-061.bin",
+          "size_bytes": 524288,
+          "sha256": "2dc21cc8ff132c7b7b8ae4775d17d227c009375f9bc1a8d7dd472d60d47959b3"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-062.bin",
+          "size_bytes": 524288,
+          "sha256": "4e93584d9c43a6d8e455987e0fc7111b32ac3f8afddf397f3eba4d084ebfb5aa"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-063.bin",
+          "size_bytes": 524288,
+          "sha256": "b0271d4ae89d1d9f8e7b4cf91b84f6ee58a14760fa2764bc9b2ac88932834c79"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-064.bin",
+          "size_bytes": 524288,
+          "sha256": "945a102a03993da268b2b50932d3e2361cc57a79ae20879ad003d304f86ddc9a"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-065.bin",
+          "size_bytes": 524288,
+          "sha256": "6cec79423cb7ada885581325470986621b738857bc5dfef4444ff79196e83c8b"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-066.bin",
+          "size_bytes": 524288,
+          "sha256": "8e517995991928e33fae5a280b7be3510297cd589160836aa9ffab6c3b2e9acd"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-067.bin",
+          "size_bytes": 524288,
+          "sha256": "59c077045c72f160e8c4f066c4daf41d9504bd86f062cd87af54cc464c82b1ca"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-068.bin",
+          "size_bytes": 524288,
+          "sha256": "4891619f8a67a9be3ffc784b26d471feea59914a4469128be8fa21b4256f7f81"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-069.bin",
+          "size_bytes": 524288,
+          "sha256": "b2d95a77f9f4ae43b6c39b001faf14da9e69046eceffaac7e54875959cdbeb90"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-070.bin",
+          "size_bytes": 524288,
+          "sha256": "f948b9ebdc75ce885b0cdcbee9efdf2e07389e22a5a012839070d3591dca4493"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-071.bin",
+          "size_bytes": 524288,
+          "sha256": "0e9b49459fb2e636b0e612eea0aa4f7df98d81500844d2ca52bce2ce067ca7f8"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-072.bin",
+          "size_bytes": 524288,
+          "sha256": "6f65eaf3a8cae1d0923be09835a87bae6d3d374340d2c9bd1daf02eb1607ee4a"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-073.bin",
+          "size_bytes": 524288,
+          "sha256": "8acb32bf21fae9f560836c6466d5e45ddb84baa52615b72909a89491b8c3b24a"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-074.bin",
+          "size_bytes": 524288,
+          "sha256": "d1346ef6454691764584be298bbc4bb5d6c1ca5776f88913c926f9d6c2f1382f"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-075.bin",
+          "size_bytes": 524288,
+          "sha256": "9f7dabe86e93ea711ac7a40d6db68e57a36bdf4f8236e42509414badf0dff6f7"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-076.bin",
+          "size_bytes": 524288,
+          "sha256": "071bff999e1fa2a46b24310feb1fefd079b52050a9dd8546ec0ed694f499e13d"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-077.bin",
+          "size_bytes": 524288,
+          "sha256": "9e83d574d829ea19656f458fa503c9a8f06be0d18de5f60e69d1d468ff986c24"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-078.bin",
+          "size_bytes": 524288,
+          "sha256": "6901981a03cbc0d48d84f47568819fcd4338005319a0e8034c09955caad1ffcf"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-079.bin",
+          "size_bytes": 524288,
+          "sha256": "96a406f2bb6337ab0be73e2b162da9a80c7bc37dae7ae950c15f8d38a815be5d"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-080.bin",
+          "size_bytes": 524288,
+          "sha256": "4e5cadb4b04ba21107748c952248f4e19452aaa58f3088d1da652ef3ec98942a"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-081.bin",
+          "size_bytes": 524288,
+          "sha256": "d218f43ef5b82d25f8e75df4e6a06d3851a1d4a911b69f007d15b7f92bd37155"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-082.bin",
+          "size_bytes": 524288,
+          "sha256": "40dc89ab2b1e02c4afb0c7ba31c1c683445d479d053b92c53f13909af87f3e0d"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-083.bin",
+          "size_bytes": 524288,
+          "sha256": "5dd961963539b167afc26059cb6ddf3561f62cf1ec2bb443e373ed7174de1453"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-084.bin",
+          "size_bytes": 524288,
+          "sha256": "98bead8c4ffc69b89f84519b49c1a107ebd71d8ff6f323d7381be68bfb50098e"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-085.bin",
+          "size_bytes": 524288,
+          "sha256": "723f7350c1e8549fb37a0a292e480e1e4bce748d82a5765d03e837f2a3b44567"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-086.bin",
+          "size_bytes": 524288,
+          "sha256": "b56089302fa86b77af25db058c8af3b1317d69e428bb9adb0675f65aa15cb00c"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-087.bin",
+          "size_bytes": 524288,
+          "sha256": "09b8709ec906094e392d2304227424f65e8726c576cb0d7a538451eab295ec24"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-088.bin",
+          "size_bytes": 524288,
+          "sha256": "88b3f86e49f4f4cc2351e3eebec93284d78d9f2a37ace2f3f8b7338a8f0724e5"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-089.bin",
+          "size_bytes": 524288,
+          "sha256": "c496a01108ca48417a97e725609b3155f8ce4d46a8137d64aa48d050bfbeda16"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-090.bin",
+          "size_bytes": 524288,
+          "sha256": "2ba54b451dee7a9e850cf8ca68c79e3eb2e51692bd2a705becdd349e09c575c4"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-091.bin",
+          "size_bytes": 524288,
+          "sha256": "7315bad4f93b5bdf116e56807308ebab9f25a1681fe0a0756690761d1793d8e7"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-092.bin",
+          "size_bytes": 524288,
+          "sha256": "272281fb343b7f67eb6200e77d60da76170bdd567e4e5aaa590b0b32ffba91e4"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-093.bin",
+          "size_bytes": 524288,
+          "sha256": "f1414d320aef6bd3ad25cc6c62394cd2f295522ab5e9572d860060005c02982b"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-094.bin",
+          "size_bytes": 524288,
+          "sha256": "dff8b1ace4d8ab6294ea330174220a64a82580c3b5ffcfc7145be14984d14e0d"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-095.bin",
+          "size_bytes": 524288,
+          "sha256": "beb8a77571ae396d26a7e73fcfc2d2cf136f36b2455577f3df61672b72a9d364"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-096.bin",
+          "size_bytes": 524288,
+          "sha256": "39458462454c5fc26692ffc5f3ba3a66aff0600d339a2b2f8703c52e6aaa723d"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-097.bin",
+          "size_bytes": 524288,
+          "sha256": "5f2ea67ae04c72bf65d9ac8e6583d394ca18d903422897e9d8283dfc2e991a46"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-098.bin",
+          "size_bytes": 524288,
+          "sha256": "9b53e10188e0c1aeb61e6b2e6b53268fb5e6c65be30ae9135f66bafeb62014dc"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-099.bin",
+          "size_bytes": 524288,
+          "sha256": "66b572e8e9bc50c660df8e6b0a32988c984025944361f6e02183209391e30057"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-100.bin",
+          "size_bytes": 524288,
+          "sha256": "157a1c04528f0a3b3111b32b217b026bb4245b873ba3a7524f9cd136ccc2c40e"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-101.bin",
+          "size_bytes": 524288,
+          "sha256": "5696b05928b19dde7840dc99db1d64a4b763557c59d55fa88b6b2081023c9742"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-102.bin",
+          "size_bytes": 524288,
+          "sha256": "a06557cf20a9ab7902cda41c856abc3c3943852697971497574478430e4dbc9f"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-103.bin",
+          "size_bytes": 524288,
+          "sha256": "029436ca856378900a6be2b52212e12eb40e6a0819e58ada80048fb3742f084b"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-104.bin",
+          "size_bytes": 524288,
+          "sha256": "0e8dc63f5e01102414ad81681432e0d1bbed2738f0a58572932270902ed89941"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-105.bin",
+          "size_bytes": 524288,
+          "sha256": "477fbd11cc2c263210d3dff4c8495f85ef751c9f7d65a58b49bb07f92456bfdc"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-106.bin",
+          "size_bytes": 337308,
+          "sha256": "9f52a0821bc6fe3a909cc3d0f70af63237672611fc67be2381f52daddfb51bb1"
         }
       ],
       "qualification": "Stage 15 development; see physical acceptance report"

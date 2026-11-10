@@ -64,7 +64,7 @@ class Bootloader:
         if any(c in text for c in '\n\r\x00'):raise BootstrapError('invalid U-Boot command')
         self.send(text.encode()+b'\r')
         out=self.until(lambda b:bool(PROMPT.search(b)),timeout)
-        if any(x in out for x in [b'Unknown command',b'ERROR:',b'Bad Magic',b'Bad Data CRC']):raise BootstrapError(out.decode(errors='replace'))
+        if any(x in out for x in [b'Unknown command',b'ERROR:',b'Bad Magic',b'Bad Data CRC',b'Bad hash',b'Unsupported hash algorithm']):raise BootstrapError(out.decode(errors='replace'))
         return out.decode(errors='replace')
     def control(self,timeout=10):
         end=time.monotonic()+timeout
@@ -105,6 +105,8 @@ class Bootloader:
         self.until(lambda b:bool(PROMPT.search(b)),5)
     def reboot_stock(self, password):
         """Authenticate on the current factory console solely to request reboot."""
+        if password is not None and any(ord(c)<32 or ord(c)==127 for c in password):
+            raise BootstrapError('factory console password contains terminal control characters')
         saved=self.raw
         self.raw=open('/dev/null','wb')
         try:
@@ -146,7 +148,8 @@ if [ -x /usr/bin/bmminer ]; then printf 'miner|present\\n'; fi""")
         if self.usable_ram != self.settings['usable_dram_bytes']:
             raise BootstrapError('measured usable DRAM differs from profile')
         nand = self.command('nand info')
-        for label, expected in [('Page size', 2048), ('OOB size', 64), ('Erase size', 131072)]:
+        geometry=self.settings['nand_geometry']
+        for label, expected in [('Page size',geometry['page_bytes']),('OOB size',geometry['oob_bytes']),('Erase size',geometry['eraseblock_bytes'])]:
             value = re.search(re.escape(label) + r'\s+(\d+)', nand)
             if not value or int(value[1]) != expected:
                 raise BootstrapError('NAND geometry mismatch: ' + label)
@@ -193,6 +196,6 @@ if [ -x /usr/bin/bmminer ]; then printf 'miner|present\\n'; fi""")
         return dest
     def boot_fit(self,address):
         out=self.command(f'iminfo {address:#x}',timeout=15)
-        if 'FIT' not in out or not any(h in out for h in ['sha1+', 'sha256+']):raise BootstrapError('FIT/hash verification not confirmed')
+        if 'FIT' not in out or len(re.findall(r'(?:sha1|sha256)\+',out))!=3:raise BootstrapError('FIT/hash verification not confirmed')
         self.command('setenv bootargs console=ttyPS0,115200 root=/dev/ram0 rdinit=/init')
         self.send(f'bootm {address:#x}\r'.encode())

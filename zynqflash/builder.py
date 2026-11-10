@@ -20,6 +20,11 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
         if config: shutil.copyfile(config,brout/'.config')
         cmd=['make','-C',ROOT/'buildroot/upstream',f'O={brout}',f'BR2_EXTERNAL={ROOT/"buildroot/external"}']
         run(*cmd,'olddefconfig' if config else profile.data['builder']['defconfig'].format(variant=variant))
+        patches=ROOT/'buildroot/external/patches'
+        if patches.is_dir():
+            from .configuration import add_patch_directory
+            add_patch_directory(brout/'.config','$(BR2_EXTERNAL_WEBSDR_PATH)/patches')
+            run(*cmd,'olddefconfig')
         run(*cmd,'-j'+str(min(8,os.cpu_count() or 2)))
         source=brout/'target';cfg=brout/'.config'
     else:
@@ -32,7 +37,7 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
     shutil.copytree(source,tree,symlinks=True)
     # Reusable images use checksum-pinned upstream defaults, never owner settings.
     from .sanitize import clean, WEBSDR_ARCHIVE
-    admin=clean(tree,sdr_source=ROOT/'buildroot/upstream/dl/websdr'/WEBSDR_ARCHIVE if variant=='sdr' else None)
+    admin=clean(tree,sdr_source=ROOT/'buildroot/upstream/dl/websdr'/WEBSDR_ARCHIVE if variant=='sdr' else None,board_id=profile.board_id)
     if admin is not None:
         (package/'admin-defaults.json').write_text(json.dumps(admin,sort_keys=True,indent=2)+'\n')
     if authorized_key:

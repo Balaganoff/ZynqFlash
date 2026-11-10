@@ -68,3 +68,27 @@ SSH connectivity.
 These host instructions follow [Microsoft WSL installation](https://learn.microsoft.com/en-us/windows/wsl/install)
 and [Microsoft USB device connection](https://learn.microsoft.com/en-us/windows/wsl/connect-usb).
 Windows/WSL2 hardware flashing has not been physically tested in this project.
+
+
+## Optional custom components
+
+The standard ready kits do not compile software on the owner's machine.
+When `install --components` requests software missing from a ready kit, ZynqFlash
+builds a matching Buildroot root filesystem automatically. Kernel, DTB and
+bootloader inputs are reused from the verified kit. The Buildroot commit and
+Bootlin SDK archive are pinned; the SDK download is SHA256 checked.
+
+For custom builds on Ubuntu x86-64, install the host build tools once:
+
+```sh
+sudo apt install build-essential git rsync cpio file patch perl tar gzip bzip2 \
+  xz-utils wget unzip bc device-tree-compiler u-boot-tools libncurses-dev
+```
+
+Then use the same installer command with `--components python,mqtt` or
+`--config my-linux.config`. Selected components are reflected in the saved
+resolved Buildroot configuration; they are not installed into an existing NAND
+image. The [Buildroot host requirements](https://buildroot.org/downloads/manual/manual.html#requirement-mandatory)
+provide the upstream dependency list. Custom build setup requires a sufficiently
+updated Python with `tarfile.data_filter`; standard ready-kit use supports the
+CI-tested Python 3.10/3.12 environments.

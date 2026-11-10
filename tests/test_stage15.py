@@ -51,6 +51,48 @@ class Stage15Tests(unittest.TestCase):
             boot.inventory()
         boot.command.assert_called_once_with('version')
 
+class InstallerSupportTests(unittest.TestCase):
+    def test_connection_index_is_private_and_keeps_only_paths(self):
+        from zynqflash.access import remember,load
+        from types import SimpleNamespace
+        import os
+        with tempfile.TemporaryDirectory() as directory:
+            ssh=SimpleNamespace(host='192.0.2.1',known_hosts=Path(directory)/'hosts',identity=Path(directory)/'key')
+            remember(directory,ssh,Path(directory)/'state')
+            row=load(directory,'root@192.0.2.1')
+            self.assertEqual(row['identity'],str(ssh.identity))
+            self.assertEqual(os.stat(Path(directory)/'build/target-access.json').st_mode & 0o777,0o600)
+            self.assertNotIn('password',row)
+
+    def test_existing_ready_components_avoid_a_rebuild(self):
+        from zynqflash.pipeline import build_custom
+        def unpack(package,directory):
+            (Path(directory)/'buildroot.config').write_text('BR2_PACKAGE_PYTHON3=y\n')
+        with patch('zynqflash.pipeline.firmware.unpack',side_effect=unpack), \
+             patch('zynqflash.pipeline.firmware.verify',return_value={}), \
+             patch('zynqflash.pipeline.host_inputs') as host:
+            result=build_custom('.',Mock(),'linux','ready.pkg',components='python')
+            self.assertEqual(result,Path('ready.pkg'));host.assert_not_called()
+
+    def test_reusable_tree_removes_owner_access_and_uses_pinned_defaults(self):
+        import tarfile,io,json,hashlib
+        from zynqflash.sanitize import clean,WEBSDR_ARCHIVE
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)/'tree'
+            for name in ['root/.ssh/authorized_keys','etc/dropbear/host','var/lib/seedrng/seed.credit']:
+                p=root/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('owner-private-data')
+            archive=Path(directory)/'upstream.tar.gz'
+            payload=json.dumps({'admin_password':'example','user_password':'example','api_key':'example'}).encode()
+            with tarfile.open(archive,'w:gz') as tar:
+                member=tarfile.TarInfo(WEBSDR_ARCHIVE.removesuffix('-git4.tar.gz')+'/config/admin.json');member.size=len(payload);tar.addfile(member,io.BytesIO(payload))
+            with patch('zynqflash.sanitize.WEBSDR_SHA256',hashlib.sha256(archive.read_bytes()).hexdigest()):
+                admin=clean(root,sdr_source=archive)
+            self.assertEqual(admin['admin_password'],'')
+            self.assertEqual(admin['api_key'],'')
+            self.assertEqual(list((root/'root/.ssh').iterdir()),[])
+            self.assertFalse((root/'var/lib/seedrng').exists())
+            self.assertIn('inet dhcp',(root/'etc/network/interfaces').read_text())
+
 class ReadyCatalogTests(unittest.TestCase):
     def test_corrupt_part_refused_and_partial_cleaned(self):
         import hashlib,json

@@ -12,6 +12,11 @@
     "factory_uboot": "2014.01-gfb1d3e7",
     "stock_validation": "pending",
     "sd_required": false,
-    "usable_dram_bytes": 520093696
+    "usable_dram_bytes": 520093696,
+    "nand_geometry": {
+      "page_bytes": 2048,
+      "oob_bytes": 64,
+      "eraseblock_bytes": 131072
+    }
   }
 }

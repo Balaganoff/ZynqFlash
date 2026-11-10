@@ -13,6 +13,8 @@ class SSH:
     def __init__(self, target, known_hosts=None, identity=None, policy=None):
         if not target or target.startswith('-') or any(c in target for c in '\n\r\x00'):
             raise TransportError('invalid SSH target')
+        self.known_hosts=known_hosts
+        self.identity=identity
         self.target = target if '@' in target else 'root@' + target
         self.host = self.target.rsplit('@', 1)[-1]
         self.base = ['ssh', '-F', '/dev/null', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',

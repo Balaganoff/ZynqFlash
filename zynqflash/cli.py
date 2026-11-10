@@ -23,7 +23,9 @@ def profile(name):
 
 def connect(a):
     if not a.target:raise ValueError('--target is required')
-    return SSH(a.target,a.known_hosts,a.identity)
+    from .access import load
+    saved=load(ROOT,a.target)
+    return SSH(a.target,a.known_hosts or saved.get('known_hosts'),a.identity or saved.get('identity'))
 
 def audit_tool():
     packaged=Path(__file__).parent/'resources/mtd-badblock-map.armv7'
@@ -44,18 +46,19 @@ def parser():
     p.add_argument('--version',action='version',version=__version__)
     sub=p.add_subparsers(dest='command')
     install=sub.add_parser('install',help='plan/apply a firmware package using the existing NAND engine')
-    install.add_argument('--target',required=True)
-    install.add_argument('--profile',required=True,help='explicit hardware profile; automatic PCB revision detection is not proven')
+    install.add_argument('--target',required=True,help='desired IPv4 address for UART installation; SSH also accepts a hostname')
+    install.add_argument('--profile',help='explicit profile; omitted selects a unique compatible profile from measured hardware')
     install.add_argument('--variant',choices=['linux','sdr'],required=True)
-    install.add_argument('--components',help='require these build-time components in the ready package')
-    install.add_argument('--config',help='require this exact Buildroot config in the ready package')
+    install.add_argument('--components',help='comma-separated Buildroot components; automatically build missing components when using the catalog')
+    install.add_argument('--config',help='saved Buildroot configuration; automatically build a matching catalog-derived package')
     install.add_argument('--package',help='ready firmware .pkg; omitted selects the bundled firmware catalog')
     install.add_argument('--known-hosts')
     install.add_argument('--identity')
     install.add_argument('--state-dir',help='local private backups, recovery and transaction state')
     install.add_argument('--board-id',help='expected compatibility fingerprint printed by a previous plan')
     install.add_argument('--apply',action='store_true')
-    install.add_argument('--bootstrap',choices=['ssh','uart'],default='ssh')
+    install.add_argument('--json',action='store_true',help='one final JSON result on stdout; plan and progress go to stderr')
+    install.add_argument('--bootstrap',choices=['auto','ssh','uart'],default='auto')
     install.add_argument('--port',help='stable USB-UART by-id device')
     install.add_argument('--prefix',type=int,default=24,help='RAM-installer IPv4 subnet prefix')
     install.add_argument('--admin-password-env',help='environment variable for SDR administrator password; otherwise generate private per-install credentials')
@@ -76,6 +79,9 @@ def parser():
             c.add_argument('--variant',choices=['linux','sdr'],default='linux');c.add_argument('--components', help='comma-separated build-time components; see docs/STAGE15.md');c.add_argument('--config');c.add_argument('--from-source',action='store_true');c.add_argument('--authorized-key');c.add_argument('--menuconfig',action='store_true')
         if command=='verify':c.add_argument('--http-port',type=int,default=8073)
         if command=='recover':
+            c.add_argument('--package',help='ready package supplying the RAM installer; omitted uses the catalog')
+            c.add_argument('--uart-source',choices=['ymodem','sd','tftp'],default='ymodem')
+            c.add_argument('--state-dir');c.add_argument('--stock-password-env');c.add_argument('--prefix',type=int,default=24)
             c.add_argument('--method',choices=['ssh','uart','sd'],default='ssh');c.add_argument('--backup');c.add_argument('--ram-fit');c.add_argument('--port');c.add_argument('--serverip');c.add_argument('--boot-image')
         if command=='logs':c.add_argument('--directory',default='logs')
     return p
@@ -83,38 +89,12 @@ def parser():
 def execute(a):
     cmd=a.command
     if cmd=='install':
-        from .installer import install,bootstrap
-        pr=profile(a.profile)
-        if not a.package:
-            from .catalog import ready_package
-            a.package=str(ready_package(ROOT,pr.board_id,a.variant))
-        state=Path(a.state_dir or ROOT/'build/stage15/install'/datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
-        s=connect(a)
-        if a.apply:s.guard_write()
-        if a.bootstrap=='uart':
-            if not a.apply:raise ValueError('UART bootstrap requires --apply (reboot and volatile RAM provisioning); NAND writes remain transaction-guarded')
-            if not a.port:raise ValueError('--port is required for UART bootstrap')
-            with tempfile.TemporaryDirectory() as unpacked:
-                firmware.unpack(a.package,unpacked);firmware.verify(unpacked,pr)
-                state.mkdir(parents=True,exist_ok=True,mode=0o700)
-                import shutil
-                recovery=state/'recovery.itb';shutil.copyfile(Path(unpacked)/'recovery.itb',recovery)
-            existing=s
-            def request_reboot():
-                try:existing.run('reboot',mutate=True,timeout=10)
-                except Exception:pass
-            import os
-            password=None
-            if a.stock_password_env:
-                if a.stock_password_env not in os.environ:raise ValueError('stock password environment variable is not set')
-                password=os.environ[a.stock_password_env]
-            s=bootstrap(a.target,pr,recovery,state,a.port,a.identity,a.prefix,request_reboot if a.reboot_from_ssh else None,password)
-        import os
-        admin_password=None
-        if a.admin_password_env:
-            if a.admin_password_env not in os.environ:raise ValueError('admin password environment variable is not set')
-            admin_password=os.environ[a.admin_password_env]
-        print(json.dumps(install(s,pr,a.package,variant=a.variant,state=state,apply=a.apply,board_id=a.board_id,audit_tool=audit_tool() if a.apply else None,components=a.components,config=a.config,admin_password=admin_password),indent=2));return 0
+        from .installer import run_install
+        if a.json:
+            from contextlib import redirect_stdout
+            with redirect_stdout(sys.stderr):result=run_install(a,ROOT)
+        else:result=run_install(a,ROOT)
+        print(json.dumps(result,indent=2));return 0
     if cmd=='menu':return menu()
     if cmd=='logs':
         for p in sorted(Path(a.directory).glob('*.jsonl'))[-20:]:print(p)
@@ -252,7 +232,14 @@ def menu():
             if command=='recover':
                 method=ask('Recovery method ssh/uart/sd','ssh');args+=['--method',method]
                 if method=='ssh':args+=connection()+['--backup',ask('Checked backup directory')]
-                elif method=='uart':args+=['--port',ask('Stable UART device path'),'--ram-fit',ask('RAM FIT filename on SD/TFTP')]
+                elif method=='uart':
+                    args+=['--target',ask('Desired RAM installer IPv4 address',state['target'])]
+                    port=ask('Stable UART device path (blank auto-selects one adapter)')
+                    if port:args+=['--port',port]
+                    image=ask('Local recovery FIT (blank selects the bundled kit)')
+                    if image:args+=['--ram-fit',image]
+                    saved=ask('Checked backup to restore (blank boots RAM only)')
+                    if saved:args+=['--backup',saved]
                 else:args+=['--ram-fit',ask('Local recovery.itb'),'--boot-image',ask('Qualified SD BOOT.BIN'),'--output',ask('New SD staging directory')]
                 if method!='sd' and ask('Apply recovery? y/n','n').lower()=='y':args+=['--apply']
             rc=main(args);print('Completed' if rc==0 else f'Failed ({rc})')

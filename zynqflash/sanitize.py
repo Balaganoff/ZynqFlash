@@ -9,7 +9,7 @@ WEBSDR_ARCHIVE='websdr-ba5c15b0b90769ebef9562bc251f3f947fab6b32-git4.tar.gz'
 WEBSDR_SHA256='84920f9aec69a09931021bd8f4d76bd2c8cfdd19f4d62c3e4280026f7e1f3e71'
 
 
-def clean(tree, *, sdr_source=None):
+def clean(tree, *, sdr_source=None, board_id=None):
     tree=Path(tree)
     for name in ['root/.ssh','etc/dropbear','var/lib/dropbear','var/lib/seedrng',
                  'etc/zynqflash/user','root/.ash_history','root/.bash_history']:
@@ -46,6 +46,10 @@ def clean(tree, *, sdr_source=None):
         admin['port']=8073;admin['enable_gps']=False
         (config/'admin.json').write_text(json.dumps(admin,indent=2)+'\n')
         (config/'profiles.d').mkdir()
-        for name,data in profiles.items():(config/'profiles.d'/name).write_bytes(data)
+        for name,data in profiles.items():
+            if board_id:
+                document=json.loads(data);document['board']=board_id
+                data=(json.dumps(document,indent=2)+'\n').encode()
+            (config/'profiles.d'/name).write_bytes(data)
         (config/'active-profile').write_text('sdr\n')
         return admin

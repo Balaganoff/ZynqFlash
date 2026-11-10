@@ -1,4 +1,13 @@
-# ZynqFlash 0.3
+# ZynqFlash 0.4 development
+
+Stage 15 adds factory-NAND UART bootstrap and one-command installation.
+Use `python3 zynqflash.py` for the menu or `python3 zynqflash.py install --help`.
+Ready Linux/SDR bundles are included; users do not prepare kernel/DTB/UBI/FIT files.
+See [Stage 15 status](docs/STAGE15.md) and [Linux / WSL2 setup](docs/INSTALL_HOST.md).
+Factory V1.2 installation is not qualified. The stable 0.3 engine remains the
+physical NAND writer; no stable 0.4.0 release is claimed here.
+
+The following describes the existing expert interface:
 
 Profile-driven NAND installer for Antminer S9 XC7010 Linux and SDR Receiver.
 Python 3.10+ on the host; SSH and optional pyserial for hardware transport.

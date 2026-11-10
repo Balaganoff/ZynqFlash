@@ -32,3 +32,17 @@ def select(source, destination, components):
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text('\n'.join(lines) + '\n')
     return output
+
+
+def add_patch_directory(config, directory):
+    """Append our compatibility patches while retaining user patch directories."""
+    path=Path(config);lines=path.read_text().splitlines()
+    current=[];kept=[]
+    for line in lines:
+        if line.startswith('BR2_GLOBAL_PATCH_DIR='):
+            value=line.split('=',1)[1].strip('"')
+            current.extend(value.split())
+        elif line!='# BR2_GLOBAL_PATCH_DIR is not set':kept.append(line)
+    if directory not in current:current.append(directory)
+    kept.append('BR2_GLOBAL_PATCH_DIR="'+' '.join(current)+'"')
+    path.write_text('\n'.join(kept)+'\n')
