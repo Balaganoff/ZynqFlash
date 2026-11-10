@@ -126,6 +126,9 @@
         "ubi_volume": "rootfs",
         "ubi_initial_mib": 200,
         "max_lebs": 1785,
+        "ubi_bad_peb_reserve": 40,
+        "ubi_bad_peb_reserve_evidence": "Conservative estimate for read-only planning only; live V1.2 UBI reserve not verified in Stage 16",
+        "ubi_layout_pebs": 2,
         "bbt_policy": "preserve tail; NAND_SKIP_BBTSCAN; ECC-aware main-area writes only",
         "slots": {
           "boot-script": {
