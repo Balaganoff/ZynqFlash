@@ -103,6 +103,35 @@ class Bootloader:
             if c==CAN:raise BootstrapError('YMODEM cancelled at end')
         self.serial.baudrate=self.settings['initial_baud'];self.send(b'\r')
         self.until(lambda b:bool(PROMPT.search(b)),5)
+    def reboot_stock(self, password):
+        """Authenticate on the current factory console solely to request reboot."""
+        saved=self.raw
+        self.raw=open('/dev/null','wb')
+        try:
+            self.send(b'\r')
+            out=self.until(lambda b: bool(PROMPT.search(b)) or b'login:' in b or bool(re.search(rb'[#] ?$',b)),10)
+            if PROMPT.search(out):
+                self.send(b'\r')
+                return
+            if b'login:' in out:
+                self.send(b'root\r')
+                out=self.until(lambda b:b'Password:' in b or bool(re.search(rb'[#] ?$',b)),10)
+                if b'Password:' in out:
+                    if password is None:raise BootstrapError('factory console requires credentials or a physical reset')
+                    self.send(password.encode()+b'\r')
+                    out=self.until(lambda b:b'Login incorrect' in b or bool(re.search(rb'[#] ?$',b)),15)
+                    if b'Login incorrect' in out:raise BootstrapError('factory console authentication failed')
+            self.send(b'stty -echo\r')
+            self.until(lambda b:bool(re.search(rb'[#] ?$',b)),5)
+            evidence=self.shell("""printf 'kernel|'; uname -r
+awk '$2=="/" {print "root|" $1 "|" $3}' /proc/mounts
+printf 'os|'; sed -n '/^ID=/p' /etc/os-release
+if [ -x /usr/bin/bmminer ]; then printf 'miner|present\\n'; fi""")
+            self.source_evidence=[line.strip() for line in evidence.splitlines() if line.startswith(('kernel|','root|','os|','miner|'))]
+            self.send(b'reboot\r')
+        finally:
+            self.raw.close();self.raw=saved
+
     def inventory(self):
         """Bound loading to measured usable DRAM and this qualified bootloader."""
         version = self.command('version')
@@ -164,6 +193,6 @@ class Bootloader:
         return dest
     def boot_fit(self,address):
         out=self.command(f'iminfo {address:#x}',timeout=15)
-        if 'FIT' not in out or 'sha256+' not in out:raise BootstrapError('FIT/hash verification not confirmed')
+        if 'FIT' not in out or not any(h in out for h in ['sha1+', 'sha256+']):raise BootstrapError('FIT/hash verification not confirmed')
         self.command('setenv bootargs console=ttyPS0,115200 root=/dev/ram0 rdinit=/init')
         self.send(f'bootm {address:#x}\r'.encode())

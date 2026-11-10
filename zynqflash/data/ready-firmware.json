@@ -1,0 +1,193 @@
+{
+  "format": "zynqflash-ready-v1",
+  "firmware": [
+    {
+      "profile": "antminer-s9-xc7010-v1.3",
+      "variant": "linux",
+      "sha256": "d6abb48fd3eb70a8734a1b20abfe587a4cffdc7658dd77ffd55e5b9bdfed3530",
+      "size_bytes": 12845744,
+      "parts": [
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-000.bin",
+          "size_bytes": 2097152,
+          "sha256": "74a331880f2e55ff3bd18803ee55d919d3e9506d7f7f7c5f36acdb60f9d5550b"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-001.bin",
+          "size_bytes": 2097152,
+          "sha256": "37b4d96a7130bb97eaef1c8f6e4e0a7b1f8cc2ae4497baeb74c181448ba5b227"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-002.bin",
+          "size_bytes": 2097152,
+          "sha256": "951a2fac7adb383af6f882b5e940529e61903cdba4c3675a476b87beb052c88a"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-003.bin",
+          "size_bytes": 2097152,
+          "sha256": "bad84ef2232a91cbc2dd28ceebadac2429193bd7efcc1f0e8d3aea6273c09743"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-004.bin",
+          "size_bytes": 2097152,
+          "sha256": "10391d717b095adfe82db64defdda4c36be2889c54c5a8f369a76d10e3027086"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-005.bin",
+          "size_bytes": 2097152,
+          "sha256": "66afd073b39fb2a0b9f6c9fecbb31b153784019bdcde7859094b4b91aab160e6"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/linux/part-006.bin",
+          "size_bytes": 262832,
+          "sha256": "4a22a3496b1971648f21ce43121344adae6f31b2b4ee22a26a499b62d313fc19"
+        }
+      ],
+      "qualification": "Stage 15 development; see physical acceptance report"
+    },
+    {
+      "profile": "antminer-s9-xc7010-v1.3",
+      "variant": "sdr",
+      "sha256": "507f8203594782dbdcf1783419640e433f30d0765ec14871287e2b02665253a9",
+      "size_bytes": 55909836,
+      "parts": [
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-000.bin",
+          "size_bytes": 2097152,
+          "sha256": "095bec3cfb225492a275380a7f30b0e8e81d27fbfcdd85d70f2e00191ca779ff"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-001.bin",
+          "size_bytes": 2097152,
+          "sha256": "d2c95cf3424ecdd05587e5cdce7b90cbde60dcb5f708c6528d41d8c2f6c58afd"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-002.bin",
+          "size_bytes": 2097152,
+          "sha256": "b0e3f54d61f07fc703484f56cf39aa32327e702aa74590e44abc959c3272421c"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-003.bin",
+          "size_bytes": 2097152,
+          "sha256": "0b3b490672d28806c7b935444f1f4c0ed18f65e259023ca9dcb16eb09d4c1d97"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-004.bin",
+          "size_bytes": 2097152,
+          "sha256": "09a81b647d147bbbd090a184471c540c88c9dc005eedbc63c70eb81fc85910b7"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-005.bin",
+          "size_bytes": 2097152,
+          "sha256": "f05bcea163800df5b119d29aa232a31baa502224e5ee9a0ec3e3387da48fd522"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-006.bin",
+          "size_bytes": 2097152,
+          "sha256": "ac1dd6bed842bc4b76da960e35ba1a26ae589d208950a72dd7deca9c26fa8dd0"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-007.bin",
+          "size_bytes": 2097152,
+          "sha256": "5bda5250898fc2282a5757a366b1b33254b1f9c1e83778445ed2f1cecebb6c7d"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-008.bin",
+          "size_bytes": 2097152,
+          "sha256": "feb54c0155a5e137ecac66e081e1c0de898e627533d8fbd1592a38ca3252cb61"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-009.bin",
+          "size_bytes": 2097152,
+          "sha256": "a3de44ffef48e826a3881cefee3201ac4e6b95b68cbd501374edcc4090752d9b"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-010.bin",
+          "size_bytes": 2097152,
+          "sha256": "e8e83164f1bc8a6b7fa57b7f3d83d6cb90335ae26b6957163744c94cd158c583"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-011.bin",
+          "size_bytes": 2097152,
+          "sha256": "983546ddcfdcc77c14c6c2473c1325be1de4f5447576ddfc900b6e1406c47a53"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-012.bin",
+          "size_bytes": 2097152,
+          "sha256": "63294f01247403ba32d3ab0b9751f005ec2edb8602309047141b6dadd3f54bd5"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-013.bin",
+          "size_bytes": 2097152,
+          "sha256": "8747b326d52297614036f45ded36d11a5bbf47951b274edc82acc49a65d3298d"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-014.bin",
+          "size_bytes": 2097152,
+          "sha256": "9b13b6b8cbf7608e99bd69633f4d8051d630f26593fe46ab867021c8bb278eb5"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-015.bin",
+          "size_bytes": 2097152,
+          "sha256": "dbc496ca0ff030594ab444d1b47fca11bb69f6df1d7f4330ae6c2cd2a65353a1"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-016.bin",
+          "size_bytes": 2097152,
+          "sha256": "72796d87885e57caa588f4ce90bcc214b487637ae3d24602e7f22a2b682d9fdc"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-017.bin",
+          "size_bytes": 2097152,
+          "sha256": "81bf930eaf2457bddd57c08f1b95aaf66b8625ffc4205497f4a277a4ead73abc"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-018.bin",
+          "size_bytes": 2097152,
+          "sha256": "d4e27f18110d1ae4425b45ddee36f287e6496b98f34ed50154348cbabe1385c6"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-019.bin",
+          "size_bytes": 2097152,
+          "sha256": "40a0aaf807e8d978c150f30a18b6f0618d5cf9c92bc1d108099747a8cc237d3f"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-020.bin",
+          "size_bytes": 2097152,
+          "sha256": "dcd3e2df5bcb91b0209467f6ca6608c4e1d86d30a79843e237bddefe01c91fa5"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-021.bin",
+          "size_bytes": 2097152,
+          "sha256": "823882cd26ed6a7d66e72bc707a56cee11a0a45b620ce5abdf8f3ff305dcdc6a"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-022.bin",
+          "size_bytes": 2097152,
+          "sha256": "4ae0cd1f886dd48f84a23926f1526fd0a00221b443ef413902fa6aa9da81d48b"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-023.bin",
+          "size_bytes": 2097152,
+          "sha256": "2c241f7b0605fcf86b540a66f456685eb75693f4f0144f20745cbe94b03d3b5e"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-024.bin",
+          "size_bytes": 2097152,
+          "sha256": "9816fcb5003e5b954d614d072409a0f3cd3f554aed00fd8490ca6ed6e040e619"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-025.bin",
+          "size_bytes": 2097152,
+          "sha256": "120ea8594c2556baba298b77a04f780638c7d11ebf51952961a0545afa6ec71e"
+        },
+        {
+          "file": "firmware/ready/antminer-s9-xc7010-v1.3/sdr/part-026.bin",
+          "size_bytes": 1383884,
+          "sha256": "3cde45b1fe0b7464228b2b596106177d6eed7a78f9d0d67248bbddaa1524a917"
+        }
+      ],
+      "qualification": "Stage 15 development; see physical acceptance report"
+    }
+  ]
+}

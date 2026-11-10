@@ -55,8 +55,11 @@ def prepare_access(boot, target, state, identity=None, prefix=24):
     boot.shell(script, sensitive=True)
     config = f'auto lo\niface lo inet loopback\nauto eth0\niface eth0 inet static\n address {address.ip}\n netmask {address.netmask}\n'
     script = f'''set -e
+killall udhcpc 2>/dev/null || true
+sleep 1
 ip link set eth0 up
-ip addr replace {address} dev eth0
+ip -4 addr flush dev eth0
+ip addr add {address} dev eth0
 printf %s {shlex.quote(config)} > /etc/network/interfaces
 [ -f /etc/dropbear/dropbear_ed25519_host_key ] || dropbearkey -t ed25519 -f /etc/dropbear/dropbear_ed25519_host_key >/dev/null
 pidof dropbear >/dev/null || dropbear -r /etc/dropbear/dropbear_ed25519_host_key
@@ -75,15 +78,20 @@ dropbearkey -y -f /etc/dropbear/dropbear_ed25519_host_key
     return SSH(target, known_hosts, identity)
 
 
-def bootstrap(target, profile, recovery, state, port, identity=None, prefix=24, reboot=None):
+def bootstrap(target, profile, recovery, state, port, identity=None, prefix=24, reboot=None, stock_password=None):
     settings = json.loads((Path(__file__).parent/'data/bootstrap-profiles.json').read_text())
     if profile.board_id not in settings:
         raise ValueError('factory UART bootstrap is not qualified for this profile')
     SSH(target).guard_write()  # protect reference before any reset or console command
+    from .legacy_fit import compatible_fit
+    legacy=Path(state)/'recovery-legacy.itb'
+    legacy.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+    legacy.write_bytes(compatible_fit(Path(recovery).read_bytes()))
     with Bootloader(port, settings[profile.board_id], Path(state)/'bootstrap-uart.bin') as boot:
         print('Waiting for original U-Boot. If stock SSH is unavailable, reset the board once.', flush=True)
-        boot.stop_autoboot(reboot=reboot)
-        address = boot.load_ram(recovery, lambda n,t: print(f'RAM installer: {n}/{t}', flush=True))
+        boot.stop_autoboot(reboot=(lambda: boot.reboot_stock(stock_password)) if stock_password is not None else reboot)
+        (Path(state)/'source-environment.json').write_text(json.dumps({'observed_before_reboot':getattr(boot,'source_evidence',[]),'note':'An unobserved source OS is not proof of factory installation'},indent=2)+'\n')
+        address = boot.load_ram(legacy, lambda n,t: print(f'RAM installer: {n}/{t}', flush=True))
         boot.boot_fit(address)
         trace = boot.until(lambda b: b'login:' in b or b'Kernel panic' in b, 120)
         if b'Kernel panic' in trace:
@@ -92,7 +100,7 @@ def bootstrap(target, profile, recovery, state, port, identity=None, prefix=24, 
 
 
 def install(ssh, profile, package, *, variant, state, apply=False, board_id=None,
-            audit_tool=None, reboot=True, components=None, config=None):
+            audit_tool=None, reboot=True, components=None, config=None, admin_password=None):
     state=Path(state);state.mkdir(parents=True,exist_ok=True,mode=0o700)
     log=state/'transaction.jsonl'
     with tempfile.TemporaryDirectory(prefix='zynqflash-install-') as directory:
@@ -130,6 +138,25 @@ def install(ssh, profile, package, *, variant, state, apply=False, board_id=None
         if not recovery.is_file():
             raise ValueError('package does not include an independent RAM recovery image')
         shutil.copyfile(recovery,state/'recovery.itb')
+        if apply and variant=='sdr' and (Path(directory)/'admin-defaults.json').is_file():
+            from .engines.nand import enter_ram
+            import secrets
+            enter_ram(ssh)
+            existing=ssh.run('test ! -f /etc/websdr/admin.json || echo present').strip()
+            if not existing or admin_password is not None:
+                defaults=json.loads((Path(directory)/'admin-defaults.json').read_text())
+                credential=admin_password or secrets.token_urlsafe(24)
+                if not credential or '\n' in credential or '\r' in credential:raise ValueError('invalid admin password')
+                defaults['admin_password']=credential
+                private=state/'access.json'
+                fd=os.open(private,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+                with os.fdopen(fd,'w') as out:
+                    json.dump({'target':ssh.host,'sdr_admin_password':credential},out)
+                with tempfile.NamedTemporaryFile(mode='w') as out:
+                    json.dump(defaults,out);out.flush()
+                    ssh.run('mkdir -p /etc/websdr',mutate=True)
+                    ssh.upload(out.name,'/etc/websdr/admin.json')
+                print('SDR administrator access saved privately in '+str(private),flush=True)
         result=flash(ssh,profile,directory,apply=apply,backup_dir=state/'nand-backup',log=log,audit_tool=audit_tool)
         if not apply:return result
         if reboot:
@@ -152,3 +179,34 @@ def install(ssh, profile, package, *, variant, state, apply=False, board_id=None
                 except Exception as exc:last=str(exc)
             raise RuntimeError('post-install boot verification timed out: '+last)
         return result
+
+
+def guided_install():
+    """Owner-facing setup; firmware files are selected from the bundled catalog."""
+    import getpass
+    from .cli import main
+    def ask(label, default=''):
+        value=input(label+(f' [{default}]' if default else '')+': ').strip()
+        return value or default
+    print('Install Linux or SDR Receiver from factory NAND')
+    print('V1.3 factory bootstrap is under physical qualification; V1.2 factory bootstrap is not qualified.')
+    target=ask('Board IPv4 address')
+    profile=ask('Hardware profile','antminer-s9-xc7010-v1.3')
+    variant=ask('Variant linux/sdr','sdr')
+    components=ask('Additional ready-package components (comma separated; blank uses base)')
+    ports=sorted(Path('/dev/serial/by-id').glob('*'))
+    for port in ports:print('UART: '+str(port))
+    port=ask('USB-UART path',str(ports[0]) if len(ports)==1 else '')
+    password=getpass.getpass('Factory console password (blank: wait for physical reset): ')
+    args=['install','--target',target,'--profile',profile,'--variant',variant,
+          '--bootstrap','uart','--port',port,'--apply']
+    if components:args+=['--components',components]
+    variable='ZYNQFLASH_INTERACTIVE_STOCK_PASSWORD'
+    saved=os.environ.get(variable)
+    try:
+        if password:
+            os.environ[variable]=password;args+=['--stock-password-env',variable]
+        return main(args)
+    finally:
+        if saved is None:os.environ.pop(variable,None)
+        else:os.environ[variable]=saved

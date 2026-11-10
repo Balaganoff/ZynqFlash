@@ -67,5 +67,5 @@ does not establish physical peripheral support.
 Remaining before 0.4.0: completed original-U-Boot RAM recovery qualification,
 factory NAND restoration and factory-to-new-NAND physical acceptance, ready-kit
 delivery, integrated guided discovery/menu, stock V1.2 qualification, Linux/WSL2
-documentation and CI. The protected physical V1.2 remains read-only. Real RF/ADC
+hardware qualification and CI. Host setup is documented in [INSTALL_HOST.md](INSTALL_HOST.md); WSL2 hardware flashing remains untested. The protected physical V1.2 remains read-only. Real RF/ADC
 reception remains unverified.

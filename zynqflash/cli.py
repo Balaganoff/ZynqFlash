@@ -26,6 +26,12 @@ def connect(a):
     return SSH(a.target,a.known_hosts,a.identity)
 
 def audit_tool():
+    packaged=Path(__file__).parent/'resources/mtd-badblock-map.armv7'
+    if packaged.is_file():
+        from .manifest import sha256_file
+        metadata=json.loads((Path(__file__).parent/'data/target-tools.json').read_text())
+        if sha256_file(packaged)!=metadata[packaged.name]['sha256']:raise ValueError('packaged target audit tool checksum mismatch')
+        return packaged
     dest=ROOT/'build/stage14/mtd-badblock-map'
     if not dest.exists():
         dest.parent.mkdir(parents=True,exist_ok=True)
@@ -43,7 +49,7 @@ def parser():
     install.add_argument('--variant',choices=['linux','sdr'],required=True)
     install.add_argument('--components',help='require these build-time components in the ready package')
     install.add_argument('--config',help='require this exact Buildroot config in the ready package')
-    install.add_argument('--package',required=True,help='verified ready firmware .pkg')
+    install.add_argument('--package',help='ready firmware .pkg; omitted selects the bundled firmware catalog')
     install.add_argument('--known-hosts')
     install.add_argument('--identity')
     install.add_argument('--state-dir',help='local private backups, recovery and transaction state')
@@ -52,6 +58,8 @@ def parser():
     install.add_argument('--bootstrap',choices=['ssh','uart'],default='ssh')
     install.add_argument('--port',help='stable USB-UART by-id device')
     install.add_argument('--prefix',type=int,default=24,help='RAM-installer IPv4 subnet prefix')
+    install.add_argument('--admin-password-env',help='environment variable for SDR administrator password; otherwise generate private per-install credentials')
+    install.add_argument('--stock-password-env',help='environment variable containing factory console password; never logged or saved')
     install.add_argument('--reboot-from-ssh',action='store_true',help='request reboot over existing authenticated SSH before UART bootstrap')
     for command in ['detect','inspect','backup','build','customize','flash','verify','recover','logs','menu']:
         c=sub.add_parser(command)
@@ -77,6 +85,9 @@ def execute(a):
     if cmd=='install':
         from .installer import install,bootstrap
         pr=profile(a.profile)
+        if not a.package:
+            from .catalog import ready_package
+            a.package=str(ready_package(ROOT,pr.board_id,a.variant))
         state=Path(a.state_dir or ROOT/'build/stage15/install'/datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
         s=connect(a)
         if a.apply:s.guard_write()
@@ -92,8 +103,18 @@ def execute(a):
             def request_reboot():
                 try:existing.run('reboot',mutate=True,timeout=10)
                 except Exception:pass
-            s=bootstrap(a.target,pr,recovery,state,a.port,a.identity,a.prefix,request_reboot if a.reboot_from_ssh else None)
-        print(json.dumps(install(s,pr,a.package,variant=a.variant,state=state,apply=a.apply,board_id=a.board_id,audit_tool=audit_tool() if a.apply else None,components=a.components,config=a.config),indent=2));return 0
+            import os
+            password=None
+            if a.stock_password_env:
+                if a.stock_password_env not in os.environ:raise ValueError('stock password environment variable is not set')
+                password=os.environ[a.stock_password_env]
+            s=bootstrap(a.target,pr,recovery,state,a.port,a.identity,a.prefix,request_reboot if a.reboot_from_ssh else None,password)
+        import os
+        admin_password=None
+        if a.admin_password_env:
+            if a.admin_password_env not in os.environ:raise ValueError('admin password environment variable is not set')
+            admin_password=os.environ[a.admin_password_env]
+        print(json.dumps(install(s,pr,a.package,variant=a.variant,state=state,apply=a.apply,board_id=a.board_id,audit_tool=audit_tool() if a.apply else None,components=a.components,config=a.config,admin_password=admin_password),indent=2));return 0
     if cmd=='menu':return menu()
     if cmd=='logs':
         for p in sorted(Path(a.directory).glob('*.jsonl'))[-20:]:print(p)
@@ -187,11 +208,16 @@ def menu():
         args=['--target',state['target']]
         if state['known_hosts']:args+=['--known-hosts',state['known_hosts']]
         return args
-    print('ZynqFlash 0.3')
+    print('ZynqFlash '+__version__)
+    print('Enter i for guided Linux / SDR installation; numbered items are expert tools.')
     while True:
         for i,label in enumerate(labels,1):print(f'{i}. {label}')
         try:
-            choice=int(ask('Select'))
+            selection=ask('Select')
+            if selection.lower() in {'i','install'}:
+                from .installer import guided_install
+                guided_install();continue
+            choice=int(selection)
             if choice==11:return 0
             if not 1<=choice<=10:continue
             command=commands[choice-1];args=[command]

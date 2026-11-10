@@ -51,5 +51,51 @@ class Stage15Tests(unittest.TestCase):
             boot.inventory()
         boot.command.assert_called_once_with('version')
 
+class ReadyCatalogTests(unittest.TestCase):
+    def test_corrupt_part_refused_and_partial_cleaned(self):
+        import hashlib,json
+        from zynqflash.catalog import ready_package
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);payload=b'qualified-ready-kit';digest=hashlib.sha256(payload).hexdigest()
+            part=root/'part';part.write_bytes(payload)
+            catalog=root/'catalog.json'
+            catalog.write_text(json.dumps({'firmware':[{'profile':'board','variant':'linux','sha256':digest,'size_bytes':len(payload),'parts':[{'file':'part','size_bytes':len(payload),'sha256':digest}]}]}))
+            output=ready_package(root,'board','linux',catalog=catalog)
+            self.assertEqual(output.read_bytes(),payload)
+            output.unlink();part.write_bytes(b'x'*len(payload))
+            with self.assertRaisesRegex(ValueError,'checksum mismatch'):
+                ready_package(root,'board','linux',catalog=catalog)
+            self.assertEqual(list((root/'build/firmware-cache').glob('*.partial')),[])
+
+class LegacyFITTests(unittest.TestCase):
+    @staticmethod
+    def image():
+        import struct,hashlib
+        strings=b'data\0algo\0value\0'
+        def word(n):return struct.pack('>I',n)
+        def begin(name):
+            b=name.encode()+b'\0'
+            return word(1)+b+b'\0'*((-len(b))%4)
+        def prop(name,data):
+            return word(3)+word(len(data))+word(strings.index(name.encode()+b'\0'))+data+b'\0'*((-len(data))%4)
+        tree=begin('')+begin('images')
+        for name in ['k','f','r']:
+            payload=(name*12).encode()
+            tree+=begin(name)+prop('data',payload)+begin('hash')+prop('algo',b'sha256\0')+prop('value',hashlib.sha256(payload).digest())+word(2)+word(2)
+        tree+=word(2)+word(2)+word(9)
+        offset=56;stringsoffset=offset+len(tree);total=stringsoffset+len(strings)
+        return struct.pack('>10I',0xd00dfeed,total,offset,stringsoffset,40,17,16,0,len(strings),len(tree))+bytes(16)+tree+strings
+
+    def test_sha256_verified_before_legacy_conversion(self):
+        from zynqflash.legacy_fit import compatible_fit
+        data=self.image();result=compatible_fit(data)
+        self.assertEqual(len(result),len(data))
+        self.assertEqual(result.count(b'sha1\0'),3)
+        for name in ['k','f','r']:
+            self.assertEqual(data.index((name*12).encode()),result.index((name*12).encode()))
+        damaged=bytearray(data);damaged[damaged.index(b'kkkkkkkkkkkk')]=ord('x')
+        with self.assertRaisesRegex(ValueError,'SHA256 verification failed'):
+            compatible_fit(damaged)
+
 if __name__ == '__main__':
     unittest.main()

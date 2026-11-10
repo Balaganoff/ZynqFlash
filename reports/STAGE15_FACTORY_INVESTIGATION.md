@@ -44,3 +44,53 @@ vendor kernel binary has no modifications. Main-area writes require measured
 ECC compatibility; raw OOB replay is not authorized by the dump format itself.
 
 0.4.0 release acceptance remains **pending**. V1.2 has not been written.
+
+## Independent RAM recovery physically verified
+
+Original U-Boot lacks SHA256 FIT support despite supporting FIT itself.
+`iminfo` rejected the SHA256-only recovery FIT, and ZynqFlash refused to boot it.
+After host verification of all SHA256 image hashes, a compatible SHA1 FIT was
+prepared. Kernel/DTB/ramdisk payloads were unchanged; full RAM CRC matched.
+Original U-Boot verified all three SHA1 image hashes and booted Linux 5.15.36
+with `root=/dev/ram0 rdinit=/init`, without SD. UART trace:
+`logs/stage15-original-uboot-ram-sha1-boot.bin` (local evidence).
+
+Fresh RAM SSH access was provisioned through UART, with a fresh per-install
+host CSPRNG seed and a UART-pinned Dropbear public host key. Inspection confirmed
+root type `rootfs`, `ZYNQFLASH_RAM_READY`, no attached UBI, no mmc device,
+512 MiB physical RAM and NAND ECC strength4/step512; all ECC failures/corrections
+zero. This demonstrates an independent recovery path through the factory boot
+chain, with no historical eRadioSDR SD or preinstalled Buildroot requirement.
+
+A new complete 256 MiB main-area coverage snapshot, with interleaved OOB,
+checksums and physical bad-block maps, was acquired from detached RAM root at
+`backups/stage15/pre-factory-restore` (local only). Preparing factory restoration
+uses decoded main-area writes through the existing 0.3 recovery engine, never
+raw OOB replay. Factory-source recovery files are derived locally and explicitly
+mark inventory as the recovery layout rather than original partition labels.
+
+Development CI run [42767006318](https://github.com/Balaganoff/ZynqFlash/actions/runs/42767006318)
+passed on Python 3.10/3.12. This does not establish factory-to-NAND acceptance.
+
+## Genuine factory NAND reproduced and booted
+
+The original factory root, kernel and DTB were restored through the existing
+0.3 recovery engine. Root and slot readback verification passed. Before restore,
+current first 4 MiB boot/environment and entire 2 MiB BBT tail matched the
+original capture including OOB. Neither region was rewritten.
+
+`logs/stage15-factory-nand-boot.bin` records actual NAND boot of Linux
+3.14.0-xilinx-g16220c3, original U-Boot 2014, original UBIFS root, Angstrom
+v2013.12 and factory console login. UART commands confirmed the running kernel,
+Angstrom OS identity, `ubi0:rootfs` mounted as UBIFS, and original bmminer binary.
+This is actual restored factory mining NAND execution, not our Buildroot.
+The first complete CLI factory-to-Linux installation is now in progress;
+its source-environment record identifies the factory kernel/OS/miner before
+reboot. Acceptance is pending successful final NAND boot and verification.
+
+V1.2 original local capture was also examined offline. Its BootGen contains
+U-Boot 2022.01, unlike the qualified V1.3 factory U-Boot 2014. Its historical
+kernel window has an invalid payload CRC in the available raw forensic read.
+This does not establish an original factory V1.2 bootstrap. The 0.3 V1.2 profile
+supports the previously prepared hybrid boot chain; it must not be represented
+as qualified factory V1.2 support. The physical .53 reference stays read-only.

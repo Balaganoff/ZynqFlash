@@ -5,7 +5,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
-from . import firmware
+from . import firmware, __version__
 from .manifest import sha256_file
 
 from .workspace import workspace
@@ -30,19 +30,18 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
     if variant=='linux' and '\nBR2_PACKAGE_WEBSDR=y' in '\n'+text: raise ValueError('Linux config contains WebSDR; select a clean config')
     if variant=='sdr' and not (source/'usr/bin/websdr.bin').is_file(): raise ValueError('SDR Buildroot lacks eRadioSDR')
     shutil.copytree(source,tree,symlinks=True)
-    # Never put workstation access keys or device host secrets into reusable firmware.
-    for p in [tree/'root/.ssh',tree/'etc/dropbear']:
-        if p.is_symlink() or p.is_file():p.unlink()
-        elif p.exists():shutil.rmtree(p)
-        p.mkdir(parents=True)
-    (tree/'root/.ssh').chmod(0o700)
+    # Reusable images use checksum-pinned upstream defaults, never owner settings.
+    from .sanitize import clean, WEBSDR_ARCHIVE
+    admin=clean(tree,sdr_source=ROOT/'buildroot/upstream/dl/websdr'/WEBSDR_ARCHIVE if variant=='sdr' else None)
+    if admin is not None:
+        (package/'admin-defaults.json').write_text(json.dumps(admin,sort_keys=True,indent=2)+'\n')
     if authorized_key:
         key=Path(authorized_key).read_text()
         if 'PRIVATE KEY' in key or not key.startswith(('ssh-ed25519 ','ssh-rsa ','ecdsa-')): raise ValueError('public authorized key required')
         (tree/'root/.ssh/authorized_keys').write_text(key)
         (tree/'root/.ssh/authorized_keys').chmod(0o600)
     (tree/'etc/zynqflash').mkdir(exist_ok=True)
-    (tree/'etc/zynqflash/installation.json').write_text(json.dumps({'profile':profile.board_id,'variant':variant,'version':'0.3.0'},sort_keys=True)+'\n')
+    (tree/'etc/zynqflash/installation.json').write_text(json.dumps({'profile':profile.board_id,'variant':variant,'version':__version__},sort_keys=True)+'\n')
     (tree/'etc/issue').write_text(f'ZynqFlash Buildroot {variant} / {profile.board_id}\n')
     if variant=='linux':
         shutil.rmtree(tree/'etc/websdr',ignore_errors=True)
@@ -79,16 +78,22 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
     run(h/'mkfs.ubifs','-U','-r',tree,'-m',g['min_io_bytes'],'-e',g['leb_bytes'],'-c',install['max_lebs'],'-x','zlib','-o',package/'rootfs.ubifs')
     cfgubi=output/'ubinize.cfg';cfgubi.write_text(f'[rootfs]\nmode=ubi\nimage={package/"rootfs.ubifs"}\nvol_id=0\nvol_type=dynamic\nvol_name=rootfs\nvol_size={install["ubi_initial_mib"]}MiB\nvol_flags=autoresize\n')
     run(h/'ubinize','-o',package/'rootfs.ubi','-p',nand['eraseblock_bytes'],'-m',nand['page_data_bytes'],'-s',nand['page_data_bytes'],'-O',g['vid_header_offset'],'-Q','0x5a463033',cfgubi)
-    # A separate sanitized initramfs is the SD/U-Boot recovery route.
-    from .initramfs import create as create_initramfs
-    ram_init = b"#!/bin/sh\nmount -t devtmpfs devtmpfs /dev\nmount -t proc proc /proc\nmount -t sysfs sysfs /sys\nmkdir -p /run\nmount -t tmpfs tmpfs /run\necho ZYNQFLASH_RAM_READY > /run/zynqflash-state\nexec /sbin/init\n"
-    create_initramfs(tree, package/'recovery.cpio.gz', {'init':('file',0o755,ram_init)})
-    # create_initramfs normally supplies an init symlink; replace it for recovery.
-    shutil.copyfile(package/'system.dtb',output/'recovery.dtb')
-    run('fdtput','-t','s',output/'recovery.dtb','/chosen','bootargs','console=ttyPS0,115200 root=/dev/ram0 rdinit=/init')
-    its=output/'recovery.its'
-    its.write_text('/dts-v1/; / { description="ZynqFlash RAM recovery"; #address-cells=<1>; images { k { data=/incbin/("package/zImage"); type="kernel"; arch="arm"; os="linux"; compression="none"; load=<0x00200000>; entry=<0x00200000>; hash { algo="sha256"; }; }; f { data=/incbin/("recovery.dtb"); type="flat_dt"; arch="arm"; compression="none"; hash { algo="sha256"; }; }; r { data=/incbin/("package/recovery.cpio.gz"); type="ramdisk"; arch="arm"; os="linux"; compression="none"; hash { algo="sha256"; }; }; }; configurations { default="ram"; ram { kernel="k"; fdt="f"; ramdisk="r"; }; }; };\n')
-    run('mkimage','-f',its,package/'recovery.itb')
+    maintenance=ROOT/'build/stage14'/('v13-linux-current' if profile.board_id.endswith('v1.3') else 'v12-linux-current')/'package'
+    if variant=='sdr' and maintenance.is_dir():
+        firmware.verify(maintenance,profile)
+        for name in ['recovery.itb','recovery.cpio.gz']:
+            shutil.copyfile(maintenance/name,package/name)
+    else:
+        # A separate sanitized initramfs is the SD/U-Boot recovery route.
+        from .initramfs import create as create_initramfs
+        ram_init = b"#!/bin/sh\nmount -t devtmpfs devtmpfs /dev\nmount -t proc proc /proc\nmount -t sysfs sysfs /sys\nmkdir -p /run\nmount -t tmpfs tmpfs /run\necho ZYNQFLASH_RAM_READY > /run/zynqflash-state\nexec /sbin/init\n"
+        create_initramfs(tree, package/'recovery.cpio.gz', {'init':('file',0o755,ram_init)})
+        # create_initramfs normally supplies an init symlink; replace it for recovery.
+        shutil.copyfile(package/'system.dtb',output/'recovery.dtb')
+        run('fdtput','-t','s',output/'recovery.dtb','/chosen','bootargs','console=ttyPS0,115200 root=/dev/ram0 rdinit=/init')
+        its=output/'recovery.its'
+        its.write_text('/dts-v1/; / { description="ZynqFlash RAM recovery"; #address-cells=<1>; images { k { data=/incbin/("package/zImage"); type="kernel"; arch="arm"; os="linux"; compression="none"; load=<0x00200000>; entry=<0x00200000>; hash { algo="sha256"; }; }; f { data=/incbin/("recovery.dtb"); type="flat_dt"; arch="arm"; compression="none"; hash { algo="sha256"; }; }; r { data=/incbin/("package/recovery.cpio.gz"); type="ramdisk"; arch="arm"; os="linux"; compression="none"; hash { algo="sha256"; }; }; }; configurations { default="ram"; ram { kernel="k"; fdt="f"; ramdisk="r"; }; }; };\n')
+        run('mkimage','-f',its,package/'recovery.itb')
     provenance={'buildroot_config_sha256':sha256_file(package/'buildroot.config'),'reused_existing_build':bool(not config and reuse),'configured_source':str(cfg.relative_to(ROOT)) if cfg.is_relative_to(ROOT) else str(cfg),'kernel_sha256':sha256_file(z),'rf_validated':False}
     firmware.seal(package,profile,variant,provenance);firmware.verify(package,profile)
     dest=output/(profile.board_id+'-'+variant+'.pkg');firmware.archive(package,dest)
