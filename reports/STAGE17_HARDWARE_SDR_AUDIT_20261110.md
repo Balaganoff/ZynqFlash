@@ -52,7 +52,7 @@ python3 zynqflash.py sdr diagnose --target 192.168.1.58 --profile antminer-s9-xc
 
 ## Verification
 
-- Full local Python suite: 89 tests passed after keeping the source and packaged V1.3 profile copies synchronized.
+- Full local Python suite: 91 tests passed after the v0711 fail-closed profile tests were added.
 - Stage 17 + DHCP focused suite: 14 tests passed.
 - Safe kernel module built against the exact V1.3 kernel output; module accepted by the running kernel.
 - `RX_READ` / `WF_READ` / `RX_START` ARM ABI probe: passed as described above.
