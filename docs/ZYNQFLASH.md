@@ -30,9 +30,13 @@ sending mutation commands. It does not claim a detected PCB silkscreen.
 
 ## Profiles and installation boundaries
 
-V1.3 uses boot-area 0..32 MiB, rootfs 32..176 MiB, upgrade reserve 176..254 MiB,
-and BBT tail 254..256 MiB. Its legacy U-Boot reads DTB at 0x01020000 and uImage
-at 0x01100000. V1.2's independently measured map uses rootfs from 32 MiB to
+V1.3's current map is boot-area 0..32 MiB, expanded root UBI 32..254 MiB,
+and protected BBT tail 254..256 MiB. ZynqFlash explicitly recognizes its old
+32..176 MiB root plus 176..254 MiB `upgrade-reserved` map as a migration source;
+the installer snapshots `/data`, captures a complete ECC-aware NAND backup,
+and uses the UART RAM installer to transition it. Direct flash is refused while
+the target reports this legacy map. Its legacy U-Boot reads DTB at 0x01020000
+and uImage at 0x01100000. V1.2's independently measured map uses rootfs from 32 MiB to
 0x0ff20000 and a separate tail reserve; its U-Boot loads zImage/DTB from UBIFS
 using a boot script at 0x009c0000. These layouts are not interchangeable.
 
