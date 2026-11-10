@@ -130,7 +130,10 @@
           "capacity_bytes": 4194304,
           "write_qualified": false,
           "reason": "BootROM ECC/OOB replacement and recovery are not physically qualified; preserve existing FSBL/FPGA/U-Boot. Main-only slot engine is not a raw BootROM writer."
-        }
+        },
+        "ubi_bad_peb_reserve": 40,
+        "ubi_bad_peb_reserve_evidence": "Observed on V1.3: UBI reserved 40 PEB for bad-block handling; geometry checked 2026-11-10",
+        "ubi_layout_pebs": 2
       }
     },
     "sd": {
