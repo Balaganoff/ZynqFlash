@@ -19,6 +19,8 @@ class PersistentSSHKeyTests(unittest.TestCase):
         self.assertIn("AUTHORIZED=$AUTH_DIR/authorized_keys", source)
         self.assertIn("persist_dropbear_keys", source)
         self.assertIn("DROPBEAR_DIR=/etc/dropbear", source)
+        self.assertIn("for type in ed25519 ecdsa rsa", source)
+        self.assertLess(source.index("persist_dropbear_keys || return 1"), source.index("[ -f \"$KEYS_FILE\" ] || [ -f \"$AUTHORIZED\" ] || return 0"))
 
 
 if __name__ == "__main__":
