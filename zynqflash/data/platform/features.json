@@ -1,0 +1,418 @@
+{
+  "schema_version": 1,
+  "features": {
+    "i2c": {
+      "requires": [],
+      "buildroot_symbols": [
+        "BR2_PACKAGE_I2C_TOOLS",
+        "BR2_PACKAGE_PYTHON3",
+        "BR2_PACKAGE_ZYNQPLATFORM"
+      ],
+      "uses": [
+        "i2c-bus"
+      ],
+      "status": "software-ready",
+      "description": "Linux i2c-dev access; external pin route remains board-profile dependent.",
+      "kernel_symbols": [
+        "CONFIG_I2C",
+        "CONFIG_I2C_CHARDEV",
+        "CONFIG_I2C_CADENCE"
+      ],
+      "voltage_requirements": [
+        "board-specific I/O bank voltage must be measured"
+      ],
+      "fpga_profile": null,
+      "memory_bytes": 0,
+      "pins": [
+        "i2c-bus"
+      ],
+      "dependencies": []
+    },
+    "spi": {
+      "requires": [],
+      "buildroot_symbols": [
+        "BR2_PACKAGE_PYTHON3",
+        "BR2_PACKAGE_SPI_TOOLS",
+        "BR2_PACKAGE_ZYNQPLATFORM"
+      ],
+      "uses": [
+        "spi-bus"
+      ],
+      "status": "software-ready",
+      "description": "Linux spidev access; each external chip select requires an explicit board route.",
+      "kernel_symbols": [
+        "CONFIG_SPI",
+        "CONFIG_SPI_CADENCE",
+        "CONFIG_SPI_SPIDEV"
+      ],
+      "voltage_requirements": [
+        "board-specific I/O bank voltage must be measured"
+      ],
+      "fpga_profile": null,
+      "memory_bytes": 0,
+      "pins": [
+        "spi-bus"
+      ],
+      "dependencies": []
+    },
+    "gpio": {
+      "requires": [],
+      "buildroot_symbols": [
+        "BR2_PACKAGE_PYTHON3",
+        "BR2_PACKAGE_PYTHON_PERIPHERY",
+        "BR2_PACKAGE_ZYNQPLATFORM"
+      ],
+      "uses": [],
+      "status": "software-ready",
+      "description": "GPIO character-device access; arbitrary lines are not exposed by default.",
+      "kernel_symbols": [
+        "CONFIG_GPIOLIB",
+        "CONFIG_GPIO_CDEV"
+      ],
+      "voltage_requirements": [
+        "never infer external load voltage from GPIO logic level"
+      ],
+      "fpga_profile": null,
+      "memory_bytes": 0,
+      "pins": [],
+      "dependencies": []
+    },
+    "uart": {
+      "requires": [],
+      "buildroot_symbols": [
+        "BR2_PACKAGE_PICOCOM",
+        "BR2_PACKAGE_PYTHON3",
+        "BR2_PACKAGE_ZYNQPLATFORM"
+      ],
+      "uses": [
+        "uart"
+      ],
+      "status": "software-ready",
+      "description": "Existing PS UART devices; console UART must remain reserved.",
+      "kernel_symbols": [
+        "CONFIG_SERIAL_XILINX_PS_UART"
+      ],
+      "voltage_requirements": [
+        "UART logic level and connector pinout must be identified"
+      ],
+      "fpga_profile": null,
+      "memory_bytes": 0,
+      "pins": [
+        "uart"
+      ],
+      "dependencies": []
+    },
+    "pwm": {
+      "requires": [],
+      "buildroot_symbols": [
+        "BR2_PACKAGE_PYTHON3",
+        "BR2_PACKAGE_ZYNQPLATFORM"
+      ],
+      "uses": [
+        "pwm-controller"
+      ],
+      "status": "hardware-unqualified",
+      "description": "No board PWM pin/controller route qualified.",
+      "kernel_symbols": [
+        "CONFIG_PWM"
+      ],
+      "voltage_requirements": [
+        "external driver and voltage isolation required"
+      ],
+      "fpga_profile": null,
+      "memory_bytes": 0,
+      "pins": [
+        "pwm-controller"
+      ],
+      "dependencies": []
+    },
+    "oled-ssd1306": {
+      "requires": [
+        "i2c"
+      ],
+      "buildroot_symbols": [
+        "BR2_PACKAGE_PYTHON3",
+        "BR2_PACKAGE_ZYNQPLATFORM"
+      ],
+      "uses": [
+        "i2c-bus"
+      ],
+      "status": "mock-ready",
+      "description": "SSD1306 renderer with mock bus; no physical I2C route qualified.",
+      "kernel_symbols": [
+        "CONFIG_I2C",
+        "CONFIG_I2C_CHARDEV"
+      ],
+      "voltage_requirements": [
+        "OLED supply and I2C pull-up voltage must be verified"
+      ],
+      "fpga_profile": null,
+      "memory_bytes": 1024,
+      "pins": [
+        "i2c-bus"
+      ],
+      "dependencies": [
+        "i2c"
+      ]
+    },
+    "oled-sh1106": {
+      "requires": [
+        "i2c"
+      ],
+      "buildroot_symbols": [
+        "BR2_PACKAGE_PYTHON3",
+        "BR2_PACKAGE_ZYNQPLATFORM"
+      ],
+      "uses": [
+        "i2c-bus"
+      ],
+      "status": "mock-ready",
+      "description": "SH1106 renderer with mock bus; no physical I2C route qualified.",
+      "kernel_symbols": [
+        "CONFIG_I2C",
+        "CONFIG_I2C_CHARDEV"
+      ],
+      "voltage_requirements": [
+        "OLED supply and I2C pull-up voltage must be verified"
+      ],
+      "fpga_profile": null,
+      "memory_bytes": 1024,
+      "pins": [
+        "i2c-bus"
+      ],
+      "dependencies": [
+        "i2c"
+      ]
+    },
+    "hd44780-i2c": {
+      "requires": [
+        "i2c"
+      ],
+      "buildroot_symbols": [
+        "BR2_PACKAGE_PYTHON3",
+        "BR2_PACKAGE_ZYNQPLATFORM"
+      ],
+      "uses": [
+        "i2c-bus"
+      ],
+      "status": "mock-ready",
+      "description": "HD44780 over PCF8574-style I2C adapter; backpack wiring/address must be supplied.",
+      "kernel_symbols": [
+        "CONFIG_I2C",
+        "CONFIG_I2C_CHARDEV"
+      ],
+      "voltage_requirements": [
+        "adapter supply and I2C pull-up voltage must be verified"
+      ],
+      "fpga_profile": null,
+      "memory_bytes": 0,
+      "pins": [
+        "i2c-bus"
+      ],
+      "dependencies": [
+        "i2c"
+      ]
+    },
+    "bme280": {
+      "requires": [
+        "i2c"
+      ],
+      "buildroot_symbols": [
+        "BR2_PACKAGE_PYTHON3",
+        "BR2_PACKAGE_ZYNQPLATFORM"
+      ],
+      "uses": [
+        "i2c-bus"
+      ],
+      "status": "mock-ready",
+      "description": "BME280 register driver using an explicitly selected I2C address.",
+      "kernel_symbols": [
+        "CONFIG_I2C",
+        "CONFIG_I2C_CHARDEV"
+      ],
+      "voltage_requirements": [
+        "sensor module VDD and pull-up voltage must be verified"
+      ],
+      "fpga_profile": null,
+      "memory_bytes": 0,
+      "pins": [
+        "i2c-bus"
+      ],
+      "dependencies": [
+        "i2c"
+      ]
+    },
+    "encoder": {
+      "requires": [
+        "gpio"
+      ],
+      "buildroot_symbols": [
+        "BR2_PACKAGE_PYTHON3",
+        "BR2_PACKAGE_ZYNQPLATFORM"
+      ],
+      "uses": [
+        "gpio-inputs"
+      ],
+      "status": "mock-ready",
+      "description": "Quadrature decoder; input pins must be assigned by a qualified board profile.",
+      "kernel_symbols": [
+        "CONFIG_GPIO_CDEV"
+      ],
+      "voltage_requirements": [
+        "pull-ups/debounce and input levels must be verified"
+      ],
+      "fpga_profile": null,
+      "memory_bytes": 0,
+      "pins": [
+        "gpio-inputs"
+      ],
+      "dependencies": [
+        "gpio"
+      ]
+    },
+    "buttons": {
+      "requires": [
+        "gpio"
+      ],
+      "buildroot_symbols": [
+        "BR2_PACKAGE_PYTHON3",
+        "BR2_PACKAGE_ZYNQPLATFORM"
+      ],
+      "uses": [
+        "gpio-inputs"
+      ],
+      "status": "mock-ready",
+      "description": "Debounced button inputs; input pins must be assigned by a qualified board profile.",
+      "kernel_symbols": [
+        "CONFIG_GPIO_CDEV"
+      ],
+      "voltage_requirements": [
+        "input levels and pull-ups must be verified"
+      ],
+      "fpga_profile": null,
+      "memory_bytes": 0,
+      "pins": [
+        "gpio-inputs"
+      ],
+      "dependencies": [
+        "gpio"
+      ]
+    },
+    "local-menu": {
+      "requires": [],
+      "buildroot_symbols": [
+        "BR2_PACKAGE_PYTHON3",
+        "BR2_PACKAGE_ZYNQPLATFORM"
+      ],
+      "uses": [],
+      "status": "software-ready",
+      "description": "Terminal UI backend; display backends are optional.",
+      "kernel_symbols": [],
+      "voltage_requirements": [],
+      "fpga_profile": null,
+      "memory_bytes": null,
+      "pins": [],
+      "dependencies": []
+    },
+    "mqtt": {
+      "requires": [],
+      "buildroot_symbols": [
+        "BR2_PACKAGE_MOSQUITTO"
+      ],
+      "uses": [],
+      "status": "software-ready",
+      "description": "Mosquitto service and client package.",
+      "kernel_symbols": [],
+      "voltage_requirements": [],
+      "fpga_profile": null,
+      "memory_bytes": null,
+      "pins": [],
+      "dependencies": []
+    },
+    "hdmi-hatboard": {
+      "requires": [],
+      "buildroot_symbols": [],
+      "uses": [
+        "MIO37",
+        "MIO38",
+        "MIO39",
+        "PL-IO"
+      ],
+      "status": "requires-hardware",
+      "description": "Kcctech HatBoard needs soldering/removal modifications, 12 V input and exact PL constraints; no board is present.",
+      "kernel_symbols": [
+        "CONFIG_DRM",
+        "CONFIG_DRM_XLNX",
+        "CONFIG_FPGA_MGR_ZYNQ_FPGA"
+      ],
+      "voltage_requirements": [
+        "HatBoard input 12 V",
+        "PS bank 1 I/O reference 2.5 V per HatBoard README",
+        "HDMI/PL bank voltage must be derived from schematic"
+      ],
+      "fpga_profile": "hdmi-hatboard-not-qualified",
+      "memory_bytes": 4194304,
+      "pins": [
+        "MIO37",
+        "MIO38",
+        "MIO39",
+        "PL-IO"
+      ],
+      "dependencies": []
+    },
+    "sdr-rx": {
+      "requires": [],
+      "buildroot_symbols": [],
+      "uses": [
+        "PL-IO",
+        "DDR-DMA"
+      ],
+      "status": "requires-adc",
+      "description": "Existing SOFTWARE TEST SOURCE only; physical ADC/sample-clock path is not qualified.",
+      "kernel_symbols": [
+        "CONFIG_DMA_SHARED_BUFFER",
+        "CONFIG_DMA_CMA"
+      ],
+      "voltage_requirements": [
+        "ADC interface voltage must match the specific converter"
+      ],
+      "fpga_profile": "sdr-rx-pending-adc",
+      "memory_bytes": null,
+      "pins": [
+        "PL-IO",
+        "DDR-DMA"
+      ],
+      "dependencies": []
+    },
+    "transceiver-shell": {
+      "requires": [],
+      "buildroot_symbols": [
+        "BR2_PACKAGE_PYTHON3",
+        "BR2_PACKAGE_ZYNQPLATFORM"
+      ],
+      "uses": [],
+      "status": "simulation-only",
+      "description": "Control API and safety state machine; TX is permanently disabled in this build.",
+      "kernel_symbols": [],
+      "voltage_requirements": [
+        "PTT hardware must fail deasserted; no TX hardware is enabled"
+      ],
+      "fpga_profile": null,
+      "memory_bytes": null,
+      "pins": [],
+      "dependencies": []
+    },
+    "linux-core": {
+      "requires": [],
+      "uses": [],
+      "buildroot_symbols": [],
+      "kernel_symbols": [],
+      "voltage_requirements": [],
+      "fpga_profile": "boot-integrated-base",
+      "memory_bytes": null,
+      "status": "implemented",
+      "pins": [],
+      "dependencies": []
+    }
+  }
+}
