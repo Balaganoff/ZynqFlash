@@ -20,6 +20,17 @@ config BR2_PACKAGE_WEBSDR
 	  application and its library dependencies, but does not start it or
 	  exercise FPGA, SPI, GPIO, or transmit controls.
 
+if BR2_PACKAGE_WEBSDR
+
+config BR2_PACKAGE_WEBSDR_TEST_SOURCE
+	bool "Compile synthetic WebSDR test source (diagnostics only)"
+	default n
+	help
+	  Include the explicit SOFTWARE TEST SOURCE for diagnostics. It is never
+	  selected automatically; runtime selection must also be set to 'test'.
+
+endif
+
 comment "OpenZynqSDR needs glibc, threads, C++, and dynamic libraries"
 	depends on !BR2_TOOLCHAIN_USES_GLIBC || !BR2_TOOLCHAIN_HAS_THREADS || \
 		!BR2_INSTALL_LIBSTDCPP || BR2_STATIC_LIBS
