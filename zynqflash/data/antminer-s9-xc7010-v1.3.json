@@ -83,13 +83,8 @@
         },
         "rootfs-ubi": {
           "offset_bytes": 33554432,
-          "size_bytes": 150994944,
+          "size_bytes": 232783872,
           "read_only": false
-        },
-        "upgrade-reserved": {
-          "offset_bytes": 184549376,
-          "size_bytes": 81788928,
-          "read_only": true
         },
         "bbt-tail": {
           "offset_bytes": 266338304,
@@ -109,7 +104,7 @@
         "root_mtd_index": 1,
         "ubi_volume": "rootfs",
         "ubi_initial_mib": 130,
-        "max_lebs": 1152,
+        "max_lebs": 1776,
         "ubi_bad_peb_reserve": 40,
         "ubi_bad_peb_reserve_evidence": "Observed on V1.3: UBI reserved 40 PEB for bad-block handling; geometry checked 2026-11-10",
         "ubi_layout_pebs": 2,
@@ -133,6 +128,30 @@
           "capacity_bytes": 4194304,
           "write_qualified": false,
           "reason": "BootROM ECC/OOB replacement and recovery are not physically qualified; preserve existing FSBL/FPGA/U-Boot. Main-only slot engine is not a raw BootROM writer."
+        }
+      },
+      "legacy_partitions": {
+        "v13-legacy-144m-root-plus-78m-reserve": {
+          "boot-area": {
+            "offset_bytes": 0,
+            "size_bytes": 33554432,
+            "read_only": false
+          },
+          "rootfs-ubi": {
+            "offset_bytes": 33554432,
+            "size_bytes": 150994944,
+            "read_only": false
+          },
+          "upgrade-reserved": {
+            "offset_bytes": 184549376,
+            "size_bytes": 81788928,
+            "read_only": true
+          },
+          "bbt-tail": {
+            "offset_bytes": 266338304,
+            "size_bytes": 2097152,
+            "read_only": true
+          }
         }
       }
     },
