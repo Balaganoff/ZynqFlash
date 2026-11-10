@@ -1,4 +1,22 @@
-# ZynqFlash 0.3
+# ZynqFlash — universal Zynq-7010 Linux/SDR platform
+
+ZynqFlash installs and recovers Linux and SDR systems on supported Zynq-7010
+boards. A stock Antminer NAND is a supported installation source: the tool can
+bootstrap its own RAM installer through the qualified UART/U-Boot path and
+install Linux or SDR directly. Restoring mining firmware is not a user feature.
+
+Use `python3 zynqflash.py` for the interactive menu or
+`python3 zynqflash.py --help` for CLI commands. Ready Linux/SDR bundles are
+provided; users do not prepare kernel/DTB/UBI/FIT files. NAND backup, checked
+Linux/SDR recovery, emergency RAM recovery, and factory-dump compatibility
+analysis remain available. See [Stage 16 platform guide](docs/ZYNQFLASH.md),
+[recovery guide](docs/RECOVERY.md), and [Linux / WSL2 setup](docs/INSTALL_HOST.md).
+
+V1.2 remains read-only during the current physical work. SDR test-source status,
+peripheral and FPGA validation, hardware-dependent features, and all remaining
+release gates are documented separately; no RF/ADC capability is implied.
+
+The following describes the existing expert interface:
 
 Profile-driven NAND installer for Antminer S9 XC7010 Linux and SDR Receiver.
 Python 3.10+ on the host; SSH and optional pyserial for hardware transport.
