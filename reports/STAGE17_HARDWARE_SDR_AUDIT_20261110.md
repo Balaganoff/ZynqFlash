@@ -10,6 +10,12 @@ The V1.3 now runs DHCP by default from persistent `/data` configuration. It acqu
 
 WebSDR remains available in the explicitly selected diagnostic `test` mode. No automatic fallback is enabled. Hardware RX is not confirmed: the FPGA Manager says `operating`, and the safe driver now binds, creates `/dev/sdrdma`, and registers the original three IRQs, but the IRQ/frame counters remain zero. No IQ or RF reception is claimed.
 
+### Trusted SSH recovery and v0711 temporary trial
+
+The current board was positively identified on `192.168.1.58`: its observed MAC was `00:0a:35:00:01:22`, UART printed the V1.3 Buildroot identity, and HTTP on port 8073 responded. The SSH host key was read directly from the V1.3 Dropbear files over the serial console and matched the key offered by SSH; strict host-key checking stayed enabled. The old known-host entry belonged to the earlier Ubuntu/SD environment, while the NAND Buildroot Dropbear generated a different host identity. Separately, `/root/.ssh/authorized_keys` lacked the workstation's current key. Both causes were corrected without reflashing: the old host pin was replaced only after the UART comparison, and the existing authorized key set was preserved while adding the workstation key. A startup service now persists Dropbear host keys and authorized keys under `/data/config/zynqflash/ssh`; after a warm reboot, strict SSH authentication and the same host identity succeeded.
+
+For the v0711 test, the original PL restore image was staged in RAM and its SHA256 checked. WebSDR and `sdrdma_safe` were stopped and checked inactive before loading the exact extracted standalone `design_1_wrapper.bit` conversion through FPGA Manager. The write returned success and manager state became `operating`. The safe driver was rebound; the device and IRQ mappings came up, but IRQ counters, IQ frames and waterfall frames remained zero. No SPI/GPIO RX command or guessed register write was issued. The original saved PL payload was then loaded through FPGA Manager, the safe driver and WebSDR were restarted, and `/` and `/admin` returned HTTP 200 in explicit `test` mode. Temporary candidate and restore files were removed from RAM. A subsequent warm reboot confirmed the recovered PL/driver state, SSH, DHCP `.58`, mounted writable `/data`, and WebSDR. This was a volatile FPGA Manager experiment only: no experimental bitstream was written to NAND or SD.
+
 ## Original eRadioSDR findings
 
 - The extracted original `BOOT.BIN` contains FSBL, a PL partition of about 2.08 MB, U-Boot, and a DTB. A separate `design_1_wrapper.bit` identifies XC7Z010 / Vivado 2022.2, but is not the same payload as the `BOOT.BIN` PL partition. Neither image could be identified as the currently active fabric design by the target's FPGA Manager interface.
@@ -52,7 +58,7 @@ python3 zynqflash.py sdr diagnose --target 192.168.1.58 --profile antminer-s9-xc
 
 ## Verification
 
-- Full local Python suite: 91 tests passed after the v0711 fail-closed profile tests were added.
+- Full local Python suite: 92 tests passed after the v0711 and persistent SSH-key tests were added.
 - Stage 17 + DHCP focused suite: 14 tests passed.
 - Safe kernel module built against the exact V1.3 kernel output; module accepted by the running kernel.
 - `RX_READ` / `WF_READ` / `RX_START` ARM ABI probe: passed as described above.
@@ -60,7 +66,7 @@ python3 zynqflash.py sdr diagnose --target 192.168.1.58 --profile antminer-s9-xc
 - Rebuilt V1.3 SDR firmware package passed manifest/hash verification and included the expected kernel module, startup services, hostname and Device Tree phandle; this package was not flashed.
 - V1.3 WebSDR test source remains explicitly selected. Hardware source is not represented as tested.
 - GitHub Actions run 98 passed on Python 3.10 and 3.12, including Stage 17, DHCP, CLI and installed-resource checks.
-- GitHub Actions run 112 passed on Python 3.10 and 3.12 after the v0711 profile, overlay, and test were added.
+- GitHub Actions run 112 passed on Python 3.10 and 3.12 after the v0711 profile, overlay, and test were added; the new SSH persistence changes require a fresh CI run.
 
 ## Status by evidence level
 
@@ -68,10 +74,10 @@ python3 zynqflash.py sdr diagnose --target 192.168.1.58 --profile antminer-s9-xc
 |---|---|
 | Implemented | Safe read-only ABI module, V1.3 build integration, diagnostics, DHCP/static CLI, rollback service, DHCP defaults |
 | Verified in software | Python tests, module/package build, profile and source-mode checks |
-| Verified physically on V1.3 | Driver bind and device node, ioctl no-data/error ABI, IRQ registration, DHCP/static transitions, warm reboot, SSH, HTTP, test mode |
+| Verified physically on V1.3 | UART-authenticated SSH host identity and key login, persistent SSH keys across warm reboot, temporary v0711 FPGA Manager load and PL restore, driver bind and device node, ioctl no-data/error ABI, IRQ registration, DHCP/static transitions, DHCP reboot, `/data`, HTTP root/admin, explicit test mode |
 | Not verified | Active IQ frames/interrupts, original active bitstream ID, external SDR ADC and clocking, known-signal receive, router lease UI, cold power cycle, rootfs-update network persistence |
 
-No boot-chain, NAND layout, BBT, FSBL, U-Boot, FPGA contents, or V1.2 state was changed in this work. V1.3 rootfs received only the safe module/init service and persistent network service/configuration.
+No NAND layout, BBT, FSBL, U-Boot, environment, SD, or V1.2 state was changed in this work. FPGA fabric was temporarily reconfigured for the v0711 test and then restored from the verified saved PL payload; it was not persisted. V1.3 UBIFS/rootfs received the safe module/init service, persistent network service/configuration, and persistent SSH key service/links. `/data` also received the authorized-key set and persistent Dropbear host keys; no secret material was copied into the repository.
 
 ## Original eRadioSDR v0711 package audit
 
@@ -99,11 +105,11 @@ The archived root filesystem contains an original `sdrdma.ko` built for `5.15.36
 
 The package provides no HDL, XDC constraints, or design source that proves a 61.440 MHz clock route or AD9226 pin/interface connectivity. Its Device Tree has no AD9226 node or explicit 61.44 MHz clock declaration. The BIT metadata and matching chip part alone do not prove those electrical or PL properties. ADC presence, clocking, RX register contract, and actual samples therefore remain unverified.
 
-### Physical test decision and recovery state
+### Physical test and recovery details
 
-No v0711 bitstream was sent to the board, and no NAND, SD, FPGA, or boot-chain contents were changed. At the attempted V1.3 connection, HTTP on `192.168.1.58:8073` returned 200, but SSH presented a host key different from the saved identity and the available root key was rejected (`Permission denied (publickey)`). The specified FTDI serial device exists, but a read-only UART listen produced no boot/login text. I did not disable SSH host-key checking for a hardware write. Therefore FPGA Manager state, v0711 driver binding, registers, and IRQs were not tested in this pass.
+The UART-trusted SSH and temporary-load sequence is recorded above. The exact restore payload was `build/stage17/v13-nand-current-pl.bin` (2,083,696 B, SHA256 `fd233fcbe2fe06abb73594712587eccb073c281e5fa58d6d094a4ca809a00e57`), identified previously as the current NAND PL payload. Both candidate and restore payloads were copied to target tmpfs and hash-checked before use. The candidate was loaded only through FPGA Manager; restore completed successfully and was followed by a warm reboot. Candidate bytes were not installed in persistent firmware storage.
 
-The local restore payload remains `build/stage17/v13-nand-current-pl.bin` (2,083,696 B, SHA256 `fd233fcbe2fe06abb73594712587eccb073c281e5fa58d6d094a4ca809a00e57`), previously identified as the current NAND PL payload. It was not used because no candidate programming was performed. NAND/SD remain untouched by this audit.
+The archive's `boot.scr` SHA256 is `7013e14923fbe461c4ecd745214fcafcb0ffaddb10865f9135cd8624637359f4`; it imports `uEnv.txt` (SHA256 `84b220ef9b580e4eb23d318bcfce658816f0a39d9591565dcc033d72005a56df`) which explicitly loads the standalone `design_1_wrapper.bit` via U-Boot `fpga loadb` before `bootm image.ub`. This confirms the intended v0711 SD boot sequence, not that the same standalone image matches the NAND's boot-integrated PL partition. The successful runtime manager test is evidence the converted bitstream can be accepted by this XC7Z010/manager setup; it does not qualify clocks, ADC pins, RX control or live samples.
 
 ### Safe integration status
 
