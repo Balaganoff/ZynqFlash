@@ -29,6 +29,7 @@ The module was compiled against the V1.3 kernel build tree (`5.15.36-xilinx-v202
 - ARM userspace ABI probe: `RX_READ` and `WF_READ` return the original no-data result `11` with their expected lengths; `RX_START` returns `EOPNOTSUPP` (errno 95);
 - after warm reboot, DHCP, driver autoload, SSH and HTTP returned;
 - current counters: all three IRQs 0, captured sound frames 0, captured WF frames 0.
+- explicitly selected hardware mode with the bound module: WebSDR started without the synthetic-source environment variable, but no IRQ/frame appeared. Test mode was restored explicitly and HTTP returned to 200.
 
 The full SDR package builder now compiles and includes the module and init service for the V1.3 profile. A local reuse-build produced and verified a firmware package without rewriting the board. The generated package contains the `openzynqsdr` reserved-memory phandle, matching IRQ names, module in the exact kernel-release directory, `S96sdrdma-safe`, DHCP startup service, hostname and DHCP interface defaults. V1.3 package construction passed. The V1.2 profile intentionally has no qualified matching kernel build output for this module yet; no V1.2 operation was performed.
 
