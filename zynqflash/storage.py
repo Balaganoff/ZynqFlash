@@ -96,18 +96,10 @@ def make_layout(profile, data_size="auto", rootfs_image_bytes=0):
 
 
 def validate_live_mtd(profile, inventory):
-    """Refuse a storage operation unless measured MTD boundaries match profile."""
-    expected = profile.nand["partitions"]
-    live = {row["name"]: row for row in inventory.get("mtd", [])}
-    for name, part in expected.items():
-        if name not in live:
-            raise ValueError(f"expected MTD partition is missing: {name}")
-        row = live[name]
-        for field in ("offset", "size", "erasesize"):
-            want = int(part["offset_bytes"] if field == "offset" else part["size_bytes"] if field == "size" else profile.nand["geometry"]["eraseblock_bytes"])
-            if int(row[field]) != want:
-                raise ValueError(f"live MTD {name} {field} differs from board profile")
-    return True
+    """Accept only the current profile map or an explicitly declared migration map."""
+    from .hardware.detect import qualify
+    qualify(profile, inventory)
+    return inventory.get("partition_layout", "current")
 
 
 def validate_dtb_partitions(profile, dtb):
@@ -137,6 +129,10 @@ def validate_dtb_partitions(profile, dtb):
         actual=labels[name]
         if actual!=(int(part['offset_bytes']),int(part['size_bytes'])):
             raise ValueError('DTB NAND partition differs from profile: '+name)
+    required=set(expected)
+    if profile.board_id.endswith('v1.2'):required.discard('reserved-tail')
+    if set(labels)!=required:
+        raise ValueError('DTB contains missing or obsolete NAND partitions')
     return labels
 
 
@@ -157,7 +153,12 @@ def apply_profile_partitions(profile, dtb):
         if match:stack.append(match.group(1));continue
         label=re.search(r'label\s*=\s*"([^"]+)"',stripped)
         if label and stack:paths[label.group(1)]='/'+ '/'.join(stack)
-    for name,part in profile.nand['partitions'].items():
+    current=profile.nand['partitions']
+    legacy_names=set().union(*(set(parts) for parts in profile.nand.get('legacy_partitions',{}).values())) if profile.nand.get('legacy_partitions') else set()
+    for name in list(paths):
+        if name in current:continue
+        if name in legacy_names:subprocess.run(['fdtput','-r',str(dtb),paths[name]],check=True)
+    for name,part in current.items():
         if name=='reserved-tail' and profile.board_id.endswith('v1.2'):continue
         path=paths.get(name)
         if not path:raise ValueError('cannot locate DTB node for profile partition '+name)
