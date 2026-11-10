@@ -1,6 +1,6 @@
 # Stage 15: original factory environment investigation
 
-2026-11-10. Work in progress; not a stock-installer acceptance report.
+2026-11-10. Factory source investigation and V1.3 physical acceptance evidence.
 
 The original V1.3 backup was SHA256 checked before offline examination:
 `a98af619a0d4d623fa42a10c47a43877d83e97b62477477775ac307fd2b64d25`.
@@ -28,13 +28,16 @@ Live UART audit of the still-original boot chain confirms FSBL 2015.4,
 NAND boot mode, U-Boot 2014.01-gfb1d3e7-dirty dated 2018-03-09, original prompt
 `zynq-uboot>`, usable DRAM 0x1f000000, PS IDCODE 0x13722093, NAND page 2048,
 OOB 64, erase 131072. `help loady` and `help bootm` establish YMODEM and FIT
-command availability. This audit rebooted our current NAND Buildroot into the
-original U-Boot; it does **not** prove original factory OS installation yet.
+command availability. This audit first reached original U-Boot from the
+prepared NAND system. Separately, original factory NAND was restored and
+booted as recorded below; it is not inferred from that earlier U-Boot probe.
 
 A YMODEM probe was successfully transferred at 115200 and read back from RAM.
 The 921600 attempt timed out; default remains the proven 115200. Complete RAM
-FIT transfer/boot qualification is in progress. NAND was not erased in these
-UART transport tests.
+FIT transfer/boot was qualified: original U-Boot accepted host-verified
+SHA1-compatible FIT metadata, loaded unchanged kernel/DTB/ramdisk payloads into
+RAM, and booted the installer without SD. NAND was not erased in these UART
+transport tests.
 
 Primary source for historical PL353 behavior:
 [Xilinx linux-xlnx xilinx-v2014.4 PL353 driver](https://github.com/Xilinx/linux-xlnx/blob/xilinx-v2014.4/drivers/mtd/nand/pl353_nand.c).
@@ -43,7 +46,7 @@ OOB offsets 4/20. This supports investigation, but is not proof that the exact
 vendor kernel binary has no modifications. Main-area writes require measured
 ECC compatibility; raw OOB replay is not authorized by the dump format itself.
 
-0.4.0 release acceptance remains **pending**. V1.2 has not been written.
+Stable 0.4.0 remains **blocked**. V1.2 has not been written.
 
 ## Independent RAM recovery physically verified
 
@@ -84,9 +87,46 @@ original capture including OOB. Neither region was rewritten.
 v2013.12 and factory console login. UART commands confirmed the running kernel,
 Angstrom OS identity, `ubi0:rootfs` mounted as UBIFS, and original bmminer binary.
 This is actual restored factory mining NAND execution, not our Buildroot.
-The first complete CLI factory-to-Linux installation is now in progress;
-its source-environment record identifies the factory kernel/OS/miner before
-reboot. Acceptance is pending successful final NAND boot and verification.
+The factory-to-Linux installation succeeded after a transport handoff issue:
+factory DHCP had changed the requested address, so the first run stopped
+before starting a backup transaction or erasing NAND. The UART RAM session
+was repaired to the requested static address, then installation resumed from
+the still-original NAND. Readback, NAND boot without SD, SSH and Linux
+verification passed. Evidence is in
+`build/stage15/stock-to-linux/transaction.jsonl` and
+`logs/stage15-stock-to-linux-verify.json` (local private state).
+
+A separate full factory restoration preceded SDR acceptance. This one-command
+installation detected factory U-Boot over UART, captured source-environment
+evidence and NAND backup, assembled the ready SDR kit and wrote NAND. It used
+no SD, third-party card, explicit package path, or preinstalled ZynqFlash
+Buildroot:
+
+```text
+python3 zynqflash.py install --target 192.168.1.55 --variant sdr \
+  --bootstrap uart --port /dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A5069RR4-if00-port0 \
+  --state-dir build/stage15/stock-to-sdr --apply
+```
+
+Readback and boot verification passed. The new NAND had UBIFS root without SD,
+SSH, HTTP `/` and `/admin` status 200, and WebSocket upgrades for SND/WF/admin.
+A test receiver name used during persistence checks was later restored from
+the private pre-test settings snapshot and verified. Stage 15 cold power-cycle
+of the final image has not been observed; Stage 14 cold-boot evidence is not
+used for this claim.
+
+Ready Linux and SDR kits were delivered as checksum-verified repository
+chunks and are assembled by the catalog. Local complete packages:
+`build/stage15/ready/antminer-s9-xc7010-v1.3-linux.pkg` (SHA256
+`d6abb48fd3eb70a8734a1b20abfe587a4cffdc7658dd77ffd55e5b9bdfed3530`) and
+`build/stage15/ready/antminer-s9-xc7010-v1.3-sdr-final.pkg` (SHA256
+`0247b1c149584f375ae84d2a0fa08ef0fc8a61c4e3264c0a151133b8867adbf9`).
+Both target the qualified V1.3 profile. Do not publish local transaction
+state, access credentials, private keys, factory dumps or extracted rootfs.
+
+Custom Buildroot with Python 3.14.7 and Mosquitto 2.1.2 built using the pinned
+pipeline and LZ4 compatibility patch; both ARM programs ran under QEMU. This
+verifies those artifacts, not their operation on NAND.
 
 V1.2 original local capture was also examined offline. Its BootGen contains
 U-Boot 2022.01, unlike the qualified V1.3 factory U-Boot 2014. Its historical

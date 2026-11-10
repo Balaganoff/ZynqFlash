@@ -74,7 +74,14 @@ def build_custom(root,profile,variant,base_package,*,components=None,config=None
         output=root/'build/custom-firmware'/identity
         result=output/(profile.board_id+'-'+variant+'.pkg')
         if result.exists():
-            firmware.verify(output/'package',profile)
+            existing=firmware.verify(output/'package',profile)
+            reference=sha256_file(Path(directory)/'recovery.itb')
+            if existing.get('provenance',{}).get('maintenance_reference_sha256')!=reference:
+                for name in ['recovery.itb','recovery.cpio.gz']:
+                    shutil.copyfile(Path(directory)/name,output/'package'/name)
+                existing['provenance']['maintenance_reference_sha256']=reference
+                firmware.seal(output/'package',profile,variant,existing['provenance'])
+                firmware.archive(output/'package',result)
             return result
         host_inputs(root)
         saved=root/'configs'/('automatic-'+identity+'.config')
@@ -85,6 +92,12 @@ def build_custom(root,profile,variant,base_package,*,components=None,config=None
         provenance=firmware.verify(output/'package',profile)['provenance']
         provenance['requested_config_sha256']=sha256_file(Path(config)) if config else None
         provenance['requested_components']=sorted(selected)
+        provenance['buildroot_commit']=BUILDROOT_COMMIT
+        provenance['toolchain_archive_sha256']=SDK_SHA256
+        provenance['external_patches_sha256']=patch_digest.hexdigest()
+        for name in ['recovery.itb','recovery.cpio.gz']:
+            shutil.copyfile(Path(directory)/name,output/'package'/name)
+        provenance['maintenance_reference_sha256']=sha256_file(Path(directory)/'recovery.itb')
         firmware.seal(output/'package',profile,variant,provenance)
         firmware.archive(output/'package',result)
         return result

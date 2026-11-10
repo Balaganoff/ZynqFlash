@@ -7,12 +7,13 @@ Historical eRadioSDR/PYNQ/Altminer SD cards are not prerequisites or proof.
 
 Entry point: `python3 zynqflash.py`. Every command supports `--help`.
 
-Current development interface:
+Current interface (the catalog supplies the ready V1.3 SDR kit when no package
+is specified; generated state and credentials remain local and private):
 
 ```sh
 python3 zynqflash.py install --help
 python3 zynqflash.py install --target BOARD_IP \
-  --profile antminer-s9-xc7010-v1.3 --variant sdr --package firmware.pkg
+  --variant sdr --apply
 ```
 
 Without `--apply`, the SSH path inspects and prints a compatibility fingerprint
@@ -20,12 +21,13 @@ and NAND transaction plan. `--board-id FINGERPRINT` checks a previously recorded
 compatibility ID. This ID is not a globally unique board serial. PCB revision
 is explicitly selected and measured RAM/NAND/boot-chain compatibility checked.
 
-The UART development path is:
+On a factory board without an SSH identity, UART can select a qualified profile
+from measured U-Boot RAM/NAND/PSIDCODE data, capture the stock environment and
+NAND, assemble a ready kit and install it:
 
 ```sh
 python3 zynqflash.py install --target BOARD_IP \
-  --profile antminer-s9-xc7010-v1.3 --variant sdr --package firmware.pkg \
-  --bootstrap uart --port /dev/serial/by-id/YOUR_ADAPTER --apply
+  --variant sdr --bootstrap uart --port /dev/serial/by-id/YOUR_ADAPTER --apply
 ```
 
 It intercepts the original U-Boot, transfers the bundled RAM recovery FIT via
@@ -64,8 +66,16 @@ diagnostics, nand. Buildroot resolves dependencies at build time. Kernel driver
 availability is bounded by the qualified kernel; selecting a userspace utility
 does not establish physical peripheral support.
 
-Remaining before 0.4.0: completed original-U-Boot RAM recovery qualification,
-factory NAND restoration and factory-to-new-NAND physical acceptance, ready-kit
-delivery, integrated guided discovery/menu, stock V1.2 qualification, Linux/WSL2
-hardware qualification and CI. Host setup is documented in [INSTALL_HOST.md](INSTALL_HOST.md); WSL2 hardware flashing remains untested. The protected physical V1.2 remains read-only. Real RF/ADC
-reception remains unverified.
+Verified on V1.3: factory mining NAND was restored and booted, then original
+U-Boot UART installed Linux and SDR to NAND. A single CLI invocation completed
+factory-to-SDR without SD or a supplied package; readback, SSH, HTTP and
+WebSocket checks passed. Factory-to-Linux also passed after correcting a
+DHCP/static-address handoff. The ready kits are in the repository and are
+assembled automatically. See
+[STAGE15_FACTORY_INVESTIGATION.md](../reports/STAGE15_FACTORY_INVESTIGATION.md)
+and [STAGE15_RELEASE_GATE.json](../reports/STAGE15_RELEASE_GATE.json).
+
+Stable 0.4.0 is not ready: original factory V1.2 bootstrap is unqualified,
+Stage 15 cold power-cycle evidence for the final image is absent, and the
+latest remote CI result needs confirmation. WSL2 hardware flashing is
+documented but untested. Real RF/ADC reception remains unverified.

@@ -56,3 +56,14 @@ Stable 0.4.0 requires physically demonstrated factory-NAND-system -> ZynqFlash
 -> Linux/SDR NAND, not prepared Buildroot -> Buildroot. Source runtime, original
 NAND state and remaining qualifications must be reported truthfully. The prior
 question about an eRadioSDR SD is obsolete. No credentials in published files.
+
+Stage 15 physical result (2026-11-10): genuine V1.3 factory NAND was restored
+and booted, then factory-to-Linux and factory-to-SDR NAND installs passed.
+Factory-to-SDR passed in one CLI invocation using original-U-Boot UART RAM
+bootstrap, with no SD, third-party card or preinstalled Buildroot. Readback,
+no-SD NAND boot, SSH, HTTP main/admin and WebSocket checks passed. Original
+receiver settings were restored after the persistence test. Final-image Stage
+15 cold power cycle is not yet verified. Factory V1.2 is not qualified; V1.2
+remains strictly read-only. Keep stable 0.4.0 blocked until V1.2 factory path,
+final-image cold boot and all release checks are complete. Latest feature CI
+run 42780388176 passed Python 3.10/3.12 and verifies distributed kit chunks.

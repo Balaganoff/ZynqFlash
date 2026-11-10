@@ -3,10 +3,14 @@
   "target_version": "0.4.0",
   "factory_mining_nand_identified": true,
   "independent_original_uboot_ram_recovery_verified": true,
-  "factory_to_linux_nand_physically_verified": false,
-  "factory_to_sdr_nand_physically_verified": false,
-  "ready_bundles_delivered": false,
+  "factory_to_linux_nand_physically_verified": true,
+  "factory_to_sdr_nand_physically_verified": true,
+  "factory_to_sdr_single_cli_invocation_physically_verified": true,
+  "ready_bundles_delivered": true,
   "cold_boot_without_sd_verified_stage15": false,
   "ci_python310_python312_passed": true,
+  "ci_run_id": 42780388176,
+  "factory_v1_2_qualified": false,
+  "python_mqtt_build_qemu_verified": true,
   "stable_release_allowed": false
 }

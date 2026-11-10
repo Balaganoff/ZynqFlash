@@ -27,7 +27,8 @@ def recover(a,profile,ssh):
         (out/'uEnv.txt').write_text(f'uenvcmd=fatload mmc 0 {addr} recovery.itb && iminfo {addr} && bootm {addr}\n')
         (out/'README.txt').write_text('Copy to an inspected FAT SD boot partition. Use a board-qualified SD BOOT.BIN and SD straps. NAND is not modified by preparing or booting this RAM FIT. FSBL/JTAG replacement recovery is not certified.\n')
         print(out);return 0
-    if getattr(a,'uart_source','ymodem')=='ymodem':
+    if getattr(a,'uart_source','ymodem')=='tftp' and not a.serverip:raise ValueError('TFTP recovery requires --serverip')
+    if getattr(a,'uart_source','ymodem')=='ymodem' and not a.serverip:
         return recover_ymodem(a,profile)
     if not a.port or not a.ram_fit:raise ValueError('UART RAM boot needs --port and --ram-fit (SD/TFTP filename)')
     if not re.fullmatch(r'[A-Za-z0-9_./-]+',a.ram_fit):raise ValueError('unsafe RAM FIT filename')
@@ -77,6 +78,8 @@ def recover_ymodem(a,profile):
     from .access import remember
     from .hardware.ssh import SSH
     if not a.target:raise ValueError('UART recovery requires --target (desired RAM IPv4 address)')
+    settings=json.loads((Path(__file__).parent/'data/bootstrap-profiles.json').read_text())
+    if profile.board_id not in settings:raise ValueError('factory UART recovery is not qualified for this profile')
     if a.backup:
         saved=backup.verify(a.backup)
         if saved['board_profile']!=profile.board_id:raise ValueError('backup/profile mismatch')
@@ -93,7 +96,8 @@ def recover_ymodem(a,profile):
     SSH(a.target).guard_write()
     state.mkdir(parents=True,exist_ok=True,mode=0o700)
     recovery=state/'recovery.itb'
-    if a.ram_fit:shutil.copyfile(a.ram_fit,recovery)
+    if a.ram_fit:
+        if Path(a.ram_fit).resolve()!=recovery.resolve():shutil.copyfile(a.ram_fit,recovery)
     else:
         package=a.package or ready_package(ROOT,profile.board_id,'linux')
         with tempfile.TemporaryDirectory() as directory:
