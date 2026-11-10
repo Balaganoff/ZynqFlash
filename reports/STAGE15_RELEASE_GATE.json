@@ -1,0 +1,12 @@
+{
+  "stage": 15,
+  "target_version": "0.4.0",
+  "factory_mining_nand_identified": true,
+  "independent_original_uboot_ram_recovery_verified": false,
+  "factory_to_linux_nand_physically_verified": false,
+  "factory_to_sdr_nand_physically_verified": false,
+  "ready_bundles_delivered": false,
+  "cold_boot_without_sd_verified_stage15": false,
+  "ci_python310_python312_passed": false,
+  "stable_release_allowed": false
+}

@@ -27,8 +27,12 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_zynqflash.py' -v
           python -m unittest discover -s tests -p 'test_stage14.py' -v
+          python -m unittest discover -s tests -p 'test_stage15.py' -v
       - name: Verify CLI entry point
-        run: zynqflash --help
+        run: |
+          zynqflash --help
+          python3 zynqflash.py install --help
+          python3 zynqflash.py customize --help
       - name: Verify installed recovery resources outside checkout
         run: |
           cd "$(mktemp -d)"
