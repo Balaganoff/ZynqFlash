@@ -107,8 +107,38 @@ def bootstrap(target, profile, recovery, state, port, identity=None, prefix=24, 
         return prepare_access(boot,target,state,identity,prefix)
 
 
+def snapshot_persistent_data(ssh, state):
+    """Save a hash-indexed /data archive on the host before a layout migration."""
+    import tarfile
+    from pathlib import PurePosixPath
+    from .manifest import sha256_file
+    state=Path(state);state.mkdir(parents=True,exist_ok=True,mode=0o700)
+    mount=ssh.run("awk '$2==\"/data\" {print $3}' /proc/mounts").strip()
+    if mount!='ubifs':raise ValueError('layout migration requires /data mounted as UBIFS; no NAND write planned')
+    ssh.run('sync')
+    files=ssh.run("cd /data && find . -type f ! -name .zynqflash-data-v1 -exec sha256sum {} \\; | sort",timeout=120)
+    archive=state/'data-snapshot.tar'
+    if archive.exists():archive.unlink()
+    ssh.download('tar -C /data -cf - .',archive,timeout=1800)
+    if archive.stat().st_size==0:raise ValueError('persistent data archive is empty')
+    with tarfile.open(archive,'r:') as tar:
+        members=tar.getmembers()
+        if len(members)>100000:raise ValueError('persistent data archive has too many entries')
+        for member in members:
+            path=PurePosixPath(member.name)
+            if path.is_absolute() or '..' in path.parts:raise ValueError('unsafe path in persistent data archive')
+            if not (member.isfile() or member.isdir() or member.issym()):raise ValueError('unsupported special file in persistent data archive')
+            if member.issym():
+                target=PurePosixPath(member.linkname)
+                if target.is_absolute() or '..' in target.parts:raise ValueError('unsafe symlink in persistent data archive')
+    digest=sha256_file(archive)
+    manifest={'format':'zynqflash-data-snapshot-v1','sha256':digest,'size_bytes':archive.stat().st_size,'file_hashes':files}
+    record=state/'data-snapshot.json';record.write_text(json.dumps(manifest,indent=2)+'\n');record.chmod(0o600);archive.chmod(0o600)
+    return {'path':archive,'manifest':manifest,'manifest_path':record}
+
+
 def install(ssh, profile, package, *, variant, state, apply=False, board_id=None,
-            audit_tool=None, reboot=True, components=None, config=None, admin_password=None,data_size='auto'):
+            audit_tool=None, reboot=True, components=None, config=None, admin_password=None,data_size='auto',data_snapshot=None):
     state=Path(state);state.mkdir(parents=True,exist_ok=True,mode=0o700)
     log=state/'transaction.jsonl'
     with tempfile.TemporaryDirectory(prefix='zynqflash-install-') as directory:
@@ -138,6 +168,7 @@ def install(ssh, profile, package, *, variant, state, apply=False, board_id=None
               'compatibility_id':identity,'id_is_unique_serial':False,
               'backup':str(state/'nand-backup'),'recovery':str(state/'recovery.itb'),
               'boot_chain':'preserved by the 0.3 engine','data_size':(data.get('storage_layout') or {}).get('data_volume'),'apply':apply}
+        plan['layout_transition_required']=bool(data_snapshot) or info.get('partition_layout')!='current'
         if board_id and board_id!=identity:
             raise ValueError('expected board compatibility identifier mismatch; no NAND write')
         print(json.dumps(plan,indent=2),flush=True)
@@ -148,7 +179,7 @@ def install(ssh, profile, package, *, variant, state, apply=False, board_id=None
         if not recovery.is_file():
             raise ValueError('package does not include an independent RAM recovery image')
         shutil.copyfile(recovery,state/'recovery.itb')
-        if apply and variant=='sdr' and (Path(directory)/'admin-defaults.json').is_file():
+        if apply and variant=='sdr' and not data_snapshot and (Path(directory)/'admin-defaults.json').is_file():
             from .engines.nand import enter_ram
             import secrets
             enter_ram(ssh)
@@ -178,7 +209,8 @@ def install(ssh, profile, package, *, variant, state, apply=False, board_id=None
                     ssh.run('mkdir -p /etc/websdr',mutate=True)
                     ssh.upload(out.name,'/etc/websdr/admin.json')
                 print('SDR administrator access saved privately in '+str(private),flush=True)
-        result=flash(ssh,profile,directory,apply=apply,backup_dir=state/'nand-backup',log=log,audit_tool=audit_tool)
+        result=flash(ssh,profile,directory,apply=apply,backup_dir=state/'nand-backup',log=log,audit_tool=audit_tool,data_snapshot=data_snapshot)
+        result['layout_transition_required']=bool(data_snapshot) or info.get('partition_layout')!='current'
         if not apply:return {**result,'compatibility_id':identity,'id_is_unique_serial':False}
         if reboot:
             try:ssh.run('reboot',mutate=True,timeout=10)
@@ -307,6 +339,13 @@ def run_install(a,root):
         try:ssh.run('reboot',mutate=True,timeout=10)
         except Exception:pass
     callback=reboot if a.reboot_from_ssh or (mode=='uart' and authenticated) else None
+    migrate_legacy=(mode=='ssh' and ours and measured is not None and measured.get('partition_layout')!='current')
+    data_snapshot=None
+    if migrate_legacy and a.apply:
+        data_snapshot=snapshot_persistent_data(ssh,state)
+        if not authenticated:raise ValueError('cannot verify the current platform installation before changing its NAND map')
+        mode='uart'
+        callback=reboot
     if mode=='uart':
         if not a.apply:raise ValueError('UART detection/bootstrap requires --apply for the reboot/RAM step; no NAND write occurs before the transaction plan')
         if not a.port:
@@ -333,6 +372,7 @@ def run_install(a,root):
     if a.apply and mode=='uart':remember(root,ssh,state)
     result=install(ssh,pr,package,variant=a.variant,state=state,apply=a.apply,
                    board_id=a.board_id,audit_tool=audit_tool() if a.apply else None,
-                   components=a.components,config=a.config,admin_password=admin_password,data_size=a.data_size)
+                   components=a.components,config=a.config,admin_password=admin_password,data_size=a.data_size,
+                   data_snapshot=data_snapshot)
     if a.apply:remember(root,ssh,state)
     return result
