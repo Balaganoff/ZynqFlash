@@ -45,7 +45,7 @@ def parser():
     p=argparse.ArgumentParser(prog='zynqflash',description='Buildroot installer and profile-driven Zynq platform manager')
     p.add_argument('--version',action='version',version=__version__)
     sub=p.add_subparsers(dest='command')
-    install=sub.add_parser('install',help='plan/apply a firmware package using the existing NAND engine')
+    install=sub.add_parser('install',help='install Linux or SDR to NAND, including from a stock NAND system')
     install.add_argument('--target',required=True,help='desired IPv4 address for UART installation; SSH also accepts a hostname')
     install.add_argument('--profile',help='explicit profile; omitted selects a unique compatible profile from measured hardware')
     install.add_argument('--variant',choices=['linux','sdr'],required=True)
@@ -63,10 +63,14 @@ def parser():
     install.add_argument('--port',help='stable USB-UART by-id device')
     install.add_argument('--prefix',type=int,default=24,help='RAM-installer IPv4 subnet prefix')
     install.add_argument('--admin-password-env',help='environment variable for SDR administrator password; otherwise generate private per-install credentials')
-    install.add_argument('--stock-password-env',help='environment variable containing factory console password; never logged or saved')
+    install.add_argument('--console-password-env',dest='stock_password_env',help='environment variable with source-system console password for UART bootstrap; never logged or saved')
+    install.add_argument('--stock-password-env',dest='stock_password_env',help=argparse.SUPPRESS)
     install.add_argument('--reboot-from-ssh',action='store_true',help='request reboot over existing authenticated SSH before UART bootstrap')
+    descriptions={'recover':'restore a checked Linux/SDR snapshot or stage emergency RAM recovery',
+                  'backup':'save a checksummed NAND/SD snapshot for archival and recovery',
+                  'install':'install Linux or SDR, including from a stock NAND system'}
     for command in ['detect','inspect','backup','build','customize','flash','verify','recover','logs','menu']:
-        c=sub.add_parser(command)
+        c=sub.add_parser(command,help=descriptions.get(command))
         c.add_argument('--profile')
         if command in {'detect','inspect','backup','flash','verify','recover'}:
             c.add_argument('--target','--host');c.add_argument('--known-hosts');c.add_argument('--identity')
@@ -82,8 +86,8 @@ def parser():
         if command=='recover':
             c.add_argument('--package',help='ready package supplying the RAM installer; omitted uses the catalog')
             c.add_argument('--uart-source',choices=['ymodem','sd','tftp'],default='ymodem')
-            c.add_argument('--state-dir');c.add_argument('--stock-password-env');c.add_argument('--prefix',type=int,default=24)
-            c.add_argument('--method',choices=['ssh','uart','sd'],default='ssh');c.add_argument('--backup');c.add_argument('--ram-fit');c.add_argument('--port');c.add_argument('--serverip');c.add_argument('--boot-image')
+            c.add_argument('--state-dir');c.add_argument('--console-password-env',dest='stock_password_env',help='source-system console password for RAM bootstrap; never logged or saved');c.add_argument('--stock-password-env',dest='stock_password_env',help=argparse.SUPPRESS);c.add_argument('--prefix',type=int,default=24)
+            c.add_argument('--method',choices=['ssh','uart','sd'],default='ssh',help='restore a Linux/SDR snapshot or stage RAM recovery');c.add_argument('--backup',help='checked ZynqFlash Linux/SDR snapshot');c.add_argument('--ram-fit',help='ZynqFlash RAM recovery FIT');c.add_argument('--port');c.add_argument('--serverip');c.add_argument('--boot-image')
         if command=='logs':c.add_argument('--directory',default='logs')
     configure=sub.add_parser('configure',help='generate a board-aware Buildroot and hardware configuration')
     configure.add_argument('--profile',default='antminer-s9-xc7010-v1.3')
@@ -276,7 +280,7 @@ def execute(a):
     raise ValueError('unknown command')
 
 def menu():
-    labels=['Detect board','Inspect hardware','Backup NAND / SD','Build Linux','Build SDR Receiver','Customize Buildroot','Flash NAND','Verify installation','Recover board','View logs','View NAND storage layout','Exit']
+    labels=['Detect board','Inspect hardware','Back up NAND / SD','Build Linux','Build SDR Receiver','Customize Buildroot','Install / flash Linux or SDR','Verify installation','Recover Linux / SDR or boot RAM','View logs','View NAND storage layout','Exit']
     commands=['detect','inspect','backup','build','build','customize','flash','verify','recover','logs','storage']
     state={'target':'','profile':'antminer-s9-xc7010-v1.3','known_hosts':''}
     def ask(label,default=''):
@@ -342,15 +346,15 @@ def menu():
                 if ask('Apply this plan and reboot? y/n','n').lower()!='y':continue
                 args+=['--apply','--reboot']
             if command=='recover':
-                method=ask('Recovery method ssh/uart/sd','ssh');args+=['--method',method]
-                if method=='ssh':args+=connection()+['--backup',ask('Checked backup directory')]
+                method=ask('Linux/SDR recovery path ssh/uart/sd','ssh');args+=['--method',method]
+                if method=='ssh':args+=connection()+['--backup',ask('Checked ZynqFlash Linux/SDR snapshot directory')]
                 elif method=='uart':
                     args+=['--target',ask('Desired RAM installer IPv4 address',state['target'])]
                     port=ask('Stable UART device path (blank auto-selects one adapter)')
                     if port:args+=['--port',port]
                     image=ask('Local recovery FIT (blank selects the bundled kit)')
                     if image:args+=['--ram-fit',image]
-                    saved=ask('Checked backup to restore (blank boots RAM only)')
+                    saved=ask('Checked ZynqFlash Linux/SDR snapshot to restore (blank boots RAM only)')
                     if saved:args+=['--backup',saved]
                 else:args+=['--ram-fit',ask('Local recovery.itb'),'--boot-image',ask('Qualified SD BOOT.BIN'),'--output',ask('New SD staging directory')]
                 if method!='sd' and ask('Apply recovery? y/n','n').lower()=='y':args+=['--apply']
