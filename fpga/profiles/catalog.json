@@ -38,7 +38,7 @@
         "fpga/profiles/eradiosdr-v0711-memory-region.dtso"
       ],
       "manager_load_allowed": false,
-      "reason": "The standalone BIT differs from the PL partition packaged in the same BOOT.BIN after the verified FPGA Manager conversion. Its FIT Device Tree omits memory-region on openzynqsdr. The current target's SSH host identity changed and key authentication failed; no physical test was run.",
+      "reason": "A temporary FPGA Manager load and restore on authenticated V1.3 completed successfully; sdrdma_safe bound afterward, but IRQ/IQ remained zero. The standalone BIT differs from the PL partition in BOOT.BIN. HDL/XDC evidence for 61.440 MHz and AD9226 wiring plus the RX activation contract are still missing, so dynamic loading remains disabled.",
       "features": [
         "sdr-rx"
       ]
