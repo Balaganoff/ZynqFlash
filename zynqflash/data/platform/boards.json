@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "boards": {
+    "antminer-s9-xc7010-v1.2": {
+      "revision": "V1.2",
+      "electrical_map": "partial",
+      "evidence": "Existing Stage 11.3 GPIO report for reference V1.2; no writes permitted in Stage 16.",
+      "resources": {
+        "MIO0-MIO14": {"state": "reserved", "owner": "NAND/boot", "voltage": "board-specific", "evidence": "S9 NAND wiring reports; do not reassign."},
+        "MIO15": {"state": "reserved", "owner": "D2 LED", "voltage": "3.3V domain; verify at connector", "evidence": "Stage 11.3 physical GPIO/LED test."},
+        "MIO28-MIO36": {"state": "reserved", "owner": "EN1-EN9 connectors", "voltage": "unknown at external load", "evidence": "Schematic mapping; electrical loads not qualified."},
+        "MIO37": {"state": "reserved", "owner": "D3 red LED/Q3", "voltage": "3.3V domain", "evidence": "Stage 11.3; HatBoard requires removal/rewire."},
+        "MIO38": {"state": "reserved", "owner": "D3 green LED/Q2", "voltage": "3.3V domain", "evidence": "Stage 11.3; HatBoard requires removal/rewire."},
+        "MIO39": {"state": "unknown", "owner": null, "voltage": "unknown", "evidence": "HatBoard project identifies this signal; Antminer board route not qualified here."},
+        "i2c-bus": {"state": "unknown", "owner": null, "voltage": "unknown", "evidence": "I2C controllers exist in SoC; no verified external route."},
+        "spi-bus": {"state": "unknown", "owner": null, "voltage": "unknown", "evidence": "DT lists spidev0.0, but external connector and chip select are not qualified."},
+        "gpio-inputs": {"state": "unknown", "owner": null, "voltage": "unknown", "evidence": "No spare external GPIO assignment qualified."},
+        "pwm-controller": {"state": "unknown", "owner": null, "voltage": "unknown", "evidence": "No external PWM route qualified."},
+        "PL-IO": {"state": "unknown", "owner": "factory/installed bitstream", "voltage": "bank-dependent", "evidence": "PL pin-bank map and live constraints incomplete."},
+        "DDR-DMA": {"state": "reserved", "owner": "existing SDRDMA buffer window", "voltage": null, "evidence": "Stage 13/14 Device Tree and SDRDMA reports; do not reallocate."}
+      }
+    },
+    "antminer-s9-xc7010-v1.3": {
+      "revision": "V1.3",
+      "electrical_map": "partial",
+      "evidence": "V1.3 hardware audit and guarded NAND Device Tree; external I2C/SPI routes remain unqualified.",
+      "resources": {
+        "MIO0-MIO14": {"state": "reserved", "owner": "NAND/boot", "voltage": "board-specific", "evidence": "V1.3 schematic/audit: NAND uses MIO0 and MIO2-MIO14."},
+        "MIO15": {"state": "reserved", "owner": "D2 LED", "voltage": "3.3V domain; verify at connector", "evidence": "S9 schematic mapping; no generic GPIO assignment."},
+        "MIO28-MIO36": {"state": "reserved", "owner": "EN1-EN9 connectors", "voltage": "unknown at external load", "evidence": "Schematic mapping; electrical loads not qualified."},
+        "MIO37": {"state": "reserved", "owner": "D3 red LED/Q3", "voltage": "3.3V domain", "evidence": "S9 schematic; HatBoard requires removing Q3 and rewiring."},
+        "MIO38": {"state": "reserved", "owner": "D3 green LED/Q2", "voltage": "3.3V domain", "evidence": "S9 schematic; HatBoard requires removing Q2 and rewiring."},
+        "MIO39": {"state": "unknown", "owner": null, "voltage": "unknown", "evidence": "HatBoard project identifies this signal; V1.3 route not qualified here."},
+        "i2c-bus": {"state": "unknown", "owner": null, "voltage": "unknown", "evidence": "V1.3 DT disables both Cadence I2C controllers; physical pin route unknown."},
+        "spi-bus": {"state": "unknown", "owner": null, "voltage": "unknown", "evidence": "V1.3 DT enables spi0/spidev0.0, but external connector and chip select are not qualified."},
+        "gpio-inputs": {"state": "unknown", "owner": null, "voltage": "unknown", "evidence": "No spare external GPIO assignment qualified."},
+        "pwm-controller": {"state": "unknown", "owner": null, "voltage": "unknown", "evidence": "No external PWM route qualified."},
+        "PL-IO": {"state": "unknown", "owner": "factory/installed bitstream", "voltage": "bank-dependent", "evidence": "PL pin-bank map and live constraints incomplete."},
+        "DDR-DMA": {"state": "reserved", "owner": "existing SDRDMA buffer window", "voltage": null, "evidence": "Stage 13/14 Device Tree and SDRDMA reports; do not reallocate."}
+      }
+    }
+  }
+}
