@@ -18,6 +18,31 @@
       "manager_load_allowed": false,
       "reason": "No matching signed/local bitstream and resource map are available."
     },
+    "eradiosdr-v0711-unqualified": {
+      "title": "eRadioSDR v0711 standalone FPGA image (quarantined candidate)",
+      "boards": [
+        "antminer-s9-xc7010-v1.3"
+      ],
+      "state": "analysis-only",
+      "bitstream": "design_1_wrapper.bit (source archive, not bundled)",
+      "sha256": "559ce4cf4ead1ab4ef3eb51d385d1737af0d5c3e9b7f237b2ab7c5cfb7797436",
+      "fpga_manager_bin_sha256": "368d260fae42fb0055f3e5e104f4e76e40a2d444531bcc46b90c0f8d0fb2abab",
+      "source_archive": "https://espradio.ru/eradiosdr/Antminer_eradiosdr_v0711.rar",
+      "source_archive_sha256": "c186b04efec0f8803432effea2b40b8d44946508bdaae5ca6c482e9ad70a267c",
+      "hdl": null,
+      "constraints": null,
+      "vivado_version": "2022.2",
+      "device_part": "7z010clg400",
+      "resources": "PL resource map, ADC pin constraints, internal 61.440 MHz clock path, and RX control contract are not available for qualification.",
+      "device_tree_overlays": [
+        "fpga/profiles/eradiosdr-v0711-memory-region.dtso"
+      ],
+      "manager_load_allowed": false,
+      "reason": "The standalone BIT differs from the PL partition packaged in the same BOOT.BIN after the verified FPGA Manager conversion. Its FIT Device Tree omits memory-region on openzynqsdr. The current target's SSH host identity changed and key authentication failed; no physical test was run.",
+      "features": [
+        "sdr-rx"
+      ]
+    },
     "hdmi-hatboard-not-qualified": {
       "title": "Kcctech Antminer S9 HatBoard HDMI candidate",
       "boards": [
