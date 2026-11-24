@@ -29,6 +29,8 @@
       "fpga_manager_bin_sha256": "368d260fae42fb0055f3e5e104f4e76e40a2d444531bcc46b90c0f8d0fb2abab",
       "source_archive": "https://espradio.ru/eradiosdr/Antminer_eradiosdr_v0711.rar",
       "source_archive_sha256": "c186b04efec0f8803432effea2b40b8d44946508bdaae5ca6c482e9ad70a267c",
+      "matching_source_archive": "Antminer_eradiosdr_v0911.rar",
+      "matching_source_archive_sha256": "3cd0dcd4b2eb91d72b23a2b107bb9234d40a260d6b273a21f8de73ba91fc629e",
       "hdl": null,
       "constraints": null,
       "vivado_version": "2022.2",

@@ -39,6 +39,17 @@ class Stage17Tests(unittest.TestCase):
         self.assertFalse(result['assessment']['iq_transfer_confirmed'])
         self.assertFalse(result['assessment']['external_sdr_adc_confirmed'])
 
+    def test_live_capture_distinguishes_new_frames_from_history_and_reset(self):
+        result = assess({
+            'sdrdma_sample_start': 'rx_frames=10 wf0_frames=3 wf1_frames=9',
+            'sdrdma_sample_end': 'rx_frames=14 wf0_frames=3 wf1_frames=1',
+        })
+        self.assertEqual(result['assessment']['iq_frames_captured'], 14)
+        self.assertEqual(result['live_capture']['frame_deltas'],
+                         {'rx_frames': 4, 'wf0_frames': 0, 'wf1_frames': None})
+        missing = assess({'sdrdma_sample_end': 'rx_frames=1'})
+        self.assertIsNone(missing['live_capture']['frame_deltas']['rx_frames'])
+
     def test_synthetic_or_missing_path_fails_closed(self):
         result = assess({'websdr_binary': 'present', 'fpga_state': 'operating',
                          'platform_driver': 'unbound', 'sdrdma_device': 'absent',

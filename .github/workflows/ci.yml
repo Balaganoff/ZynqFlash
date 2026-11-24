@@ -31,6 +31,8 @@ jobs:
           python -m unittest discover -s tests -p 'test_stage16.py' -v
           python -m unittest discover -s tests -p 'test_stage17.py' -v
           python -m unittest discover -s tests -p 'test_stage17_network.py' -v
+          python -m unittest discover -s tests -p 'test_stage17_ssh_keys.py' -v
+          python -m unittest discover -s tests -p 'test_stage17_v0711.py' -v
       - name: Verify CLI entry point
         run: |
           zynqflash --help

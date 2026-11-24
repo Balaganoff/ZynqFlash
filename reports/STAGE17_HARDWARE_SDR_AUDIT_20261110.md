@@ -1,5 +1,41 @@
 # Stage 17 — hardware SDR and DHCP status
 
+## eRadioSDR v0911 audit (2026-11-24)
+
+The local `Antminer_eradiosdr_v0911(1).rar` passed UnRAR extraction. Its SHA256 is
+`3cd0dcd4b2eb91d72b23a2b107bb9234d40a260d6b273a21f8de73ba91fc629e`.
+The 7,994,343,424-byte image was inspected through read-only loop devices.
+The SHA256 values for `BOOT.BIN`, `design_1_wrapper.bit`, `image.ub`,
+`boot.scr` and `uEnv.txt` all match the v0711 values below. The previous
+temporary V1.3 trial therefore already exercised the exact standalone PL bits
+that v0911's U-Boot script loads. It yielded zero IRQ and frame activity with
+the tested Linux setup.
+
+v0911 ships `sdr/bin/websdr.bin` on the FAT partition (SHA256
+`caf967c3564ab5c3f2b51f9f121bd4ae6735619957f2b766419cb5bc682061bc`).
+It is ARM hard-float and requires symbols through GLIBC_2.38. Its
+`fpga_start_rx()` symbol consists of a single Thumb `bx lr` instruction, so
+the v0911 executable also leaves that call as a no-op. The archived executable
+and its configuration stay local. The NAND build still uses the pinned
+Buildroot application source and the safe driver.
+
+The local OpenZynqSDR_HW source tree documents an external AD9226 board.
+Its XDC maps the 12 ADC bus signals and puts `adc_clk` on Y17. The source
+constraints are a lead for a reproducible hardware build. Their relationship
+to the vendor bitstream and the wiring and clock on the physical V1.3 still
+need verification.
+
+`sdr diagnose` now reports the one-second changes in the RX and both waterfall
+frame counters alongside the cumulative values. A zero delta means the driver
+captured no new frames in that interval. A missing or decreasing counter gives
+`null`. This allows the next V1.3 trial to distinguish current activity from
+frames captured earlier in the driver's lifetime. The final test still needs a
+known RF signal, followed by NAND boot and receive verification without SD.
+The workstation had no SSH response from either historical V1.3 address and
+no matching FT232R UART during this audit. No board storage was written.
+
+## Earlier physical audit
+
 Date: 2026-11-10
 Branch: `stage17-hardware-sdr`
 Writable target: experimental Antminer S9 XC7010 V1.3. V1.2 was not contacted or modified.

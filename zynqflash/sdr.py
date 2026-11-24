@@ -11,7 +11,6 @@ read1 /proc/sys/kernel/osrelease kernel
 read1 /sys/class/fpga_manager/fpga0/name fpga_name
 read1 /sys/class/fpga_manager/fpga0/state fpga_state
 read1 /sys/class/fpga_manager/fpga0/status fpga_status
-read1 /sys/class/misc/sdrdma/stats sdrdma_stats
 [ -d /proc/device-tree/openzynqsdr ] && emit dt_node present || emit dt_node absent
 [ -e /sys/bus/platform/devices/openzynqsdr/driver ] && { emit platform_driver bound; read1 /sys/bus/platform/devices/openzynqsdr/driver/module/version driver_version; } || emit platform_driver unbound
 [ -e /dev/sdrdma ] && emit sdrdma_device present || emit sdrdma_device absent
@@ -49,6 +48,12 @@ done
 emit test_source_active "$test_active"
 irq_lines=$(awk '($1 ~ /^([0-9]+):$/) && ($0 ~ /openzynqsdr|sdrdma/) {gsub(":","",$1); print $1 ":" $2}' /proc/interrupts 2>/dev/null | tr '\n' ',')
 emit sdr_irqs "${irq_lines:-none}"
+stats=/sys/class/misc/sdrdma/stats
+if [ -r "$stats" ]; then
+ read1 "$stats" sdrdma_sample_start
+ sleep 1
+ read1 "$stats" sdrdma_sample_end
+fi
 '''
 
 
@@ -61,6 +66,15 @@ def parse_probe(text: str) -> dict[str, str]:
     return result
 
 
+def _driver_counters(line: str) -> dict[str, int]:
+    counters = {}
+    for item in line.split():
+        key, _, value = item.partition('=')
+        if value.isascii() and value.isdecimal():
+            counters[key] = int(value)
+    return counters
+
+
 def assess(raw: dict[str, str]) -> dict:
     app = raw.get('websdr_binary') == 'present'
     fpga_operating = raw.get('fpga_state') == 'operating'
@@ -68,11 +82,14 @@ def assess(raw: dict[str, str]) -> dict:
     test = raw.get('test_source_active') == '1'
     irq = raw.get('sdr_irqs', 'none')
     irq_seen = irq != 'none' and any(int(x.rsplit(':', 1)[-1]) > 0 for x in irq.split(',') if ':' in x and x.rsplit(':', 1)[-1].isdigit())
-    stats = {}
-    for item in raw.get('sdrdma_stats', '').split():
-        if '=' in item:
-            key, value = item.split('=', 1)
-            if value.isdigit(): stats[key] = int(value)
+    start = _driver_counters(raw.get('sdrdma_sample_start', ''))
+    end = _driver_counters(raw.get('sdrdma_sample_end', ''))
+    stats = end or _driver_counters(raw.get('sdrdma_stats', ''))
+    live_frames = {
+        key: end[key] - start[key]
+        if key in start and key in end and end[key] >= start[key] else None
+        for key in ('rx_frames', 'wf0_frames', 'wf1_frames')
+    }
     frames = stats.get('rx_frames', 0)
     blockers = []
     if not app: blockers.append('WebSDR application is not installed')
@@ -87,6 +104,7 @@ def assess(raw: dict[str, str]) -> dict:
         'fpga': {'manager_state': raw.get('fpga_state', 'unknown'), 'manager_name': raw.get('fpga_name', 'unknown'), 'bitstream_identity': 'not exposed by this FPGA Manager interface'},
         'linux_iq_path': {'device_tree_node': raw.get('dt_node'), 'platform_driver': raw.get('platform_driver'), 'driver_version': raw.get('driver_version'), 'safe_sdrdma_device': raw.get('sdrdma_device'), 'diagnostic_stream_device': raw.get('stream_ro_device'), 'spi_device': raw.get('spi_device'), 'irq_counters': irq, 'driver_counters': stats, 'transfer_model': 'PL-owned reserved-DDR buffers; not Linux DMAengine', 'clock_summary': raw.get('clock_summary'), 'ps_to_pl_fclk_rates': raw.get('pl_fclk_rates', 'unknown'), 'iio_devices': raw.get('iio_devices', 'unknown')},
         'assessment': {'software_present': app, 'fpga_driver_path_structurally_ready': bool(fpga_operating and driver and raw.get('dt_node') == 'present'), 'irq_activity_observed': irq_seen, 'iq_frames_captured': frames, 'iq_transfer_confirmed': frames > 0, 'rf_reception_confirmed': False, 'external_sdr_adc_confirmed': False, 'blockers': blockers},
+        'live_capture': {'interval_seconds': 1, 'frame_deltas': live_frames},
     }
 
 
