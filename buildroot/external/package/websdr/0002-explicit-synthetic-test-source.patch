@@ -13,20 +13,16 @@
      ${GPS_LIBRARIES}
      ${FDKAAC_LIBRARIES}
 -    ${UNWIND_LIBRARIES}
-+    ${WEBSDR_UNWIND_LIBRARIES}
++    "$<$<NOT:$<BOOL:${WEBSDR_TEST_SOURCE_AVAILABLE}>>:${UNWIND_LIBRARIES}>"
      ${CONFIG_LIBRARIES}
      ${CURL_LIBRARIES}
  )
-@@ -302,6 +303,13 @@
+@@ -302,6 +303,9 @@
  
  target_compile_options(websdr.bin PUBLIC ${PLATFORM_FLAGS})
  target_compile_definitions(websdr.bin PUBLIC _GNU_SOURCE)
 +if(WEBSDR_TEST_SOURCE_AVAILABLE)
 +    target_compile_definitions(websdr.bin PUBLIC WEBSDR_TEST_SOURCE_AVAILABLE=1)
-+endif()
-+set(WEBSDR_UNWIND_LIBRARIES ${UNWIND_LIBRARIES})
-+if(WEBSDR_TEST_SOURCE_AVAILABLE)
-+    set(WEBSDR_UNWIND_LIBRARIES "")
 +endif()
  
  # ----------------------- Build FILES embeded
