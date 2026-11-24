@@ -45,6 +45,27 @@ UBIFS boot script. The policy leaves rate selection to the clock setup.
 The required rate for the NAND PL combination still needs verification.
 The SD reference was inspected with read-only commands.
 
+### NAND comparison on the same V1.3 without SD
+
+The Pico UART enumerated as COM3 and showed the V1.3 ZynqFlash banner.
+The NAND boot returned SLCR boot mode `0x4`, root `ubi0:rootfs` (UBIFS),
+no MMC device, DHCP address `192.168.2.35` and the recorded NAND MAC.
+MTD reported 128 KiB eraseblocks and zero root MTD ECC failures. FCLK1 was
+enabled at 99,999,999 Hz. The installed kernel command line lacks
+`clk_ignore_unused` and the builder change has yet to be tested on this boot.
+The owner confirmed that this bench uses an ADC clock generated inside the
+PL. The PS FCLK1 readings are therefore recorded separately from the ADC
+sampling frequency. The NAND WebSDR startup log's `ADC_CLOCK: 40.000000 MHz`
+is an application value and was not measured at the ADC.
+
+A 12-second hardware-mode WebSDR trial used a volatile source file and the
+existing NAND fabric. RX and both waterfall IRQ/frame counts stayed at zero.
+The trial did not program the fabric or change clocks, boot slots, NAND
+volumes or the persistent SDR source selection.
+After the temporary trial, WebSDR was slow to respond following service
+restart. A UART warm reboot returned to the same DHCP address and restored
+HTTP 200 in the explicitly selected synthetic test mode.
+
 The local OpenZynqSDR_HW source tree documents an external AD9226 board.
 Its XDC maps the 12 ADC bus signals and puts `adc_clk` on Y17. The source
 constraints are a lead for a reproducible hardware build. Their relationship
