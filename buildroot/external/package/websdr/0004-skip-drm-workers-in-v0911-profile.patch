@@ -1,11 +1,13 @@
 diff --git a/extensions/DRM/DRM.cpp b/extensions/DRM/DRM.cpp
 --- a/extensions/DRM/DRM.cpp
 +++ b/extensions/DRM/DRM.cpp
-@@ -8,1 +8,3 @@
- #include "peri.h"
+@@ -6,3 +6,5 @@
+ #include "mem.h"
+ #include "rx_util.h"
 +#include <cstdlib>
 +#include <cstring>
-@@ -350,2 +352,8 @@
+ #include "peri.h"
+@@ -351,2 +353,8 @@
  void DRM_main()
  {
 +    const char *profile = std::getenv("WEBSDR_ADC_CLOCK_PROFILE");

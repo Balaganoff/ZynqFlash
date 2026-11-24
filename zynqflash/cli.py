@@ -85,6 +85,7 @@ def parser():
         if command in {'build','customize'}:
             c.add_argument('--variant',choices=['linux','sdr'],default='linux');c.add_argument('--data-size',default='auto',help='persistent UBIFS volume size: auto, none, or e.g. 48M (default: auto)');c.add_argument('--components', help='Buildroot package groups; see docs/STAGE15.md');c.add_argument('--features',help='Stage 16 feature list, e.g. i2c,spi,gpio,oled-ssd1306,mqtt');c.add_argument('--config');c.add_argument('--from-source',action='store_true');c.add_argument('--authorized-key');c.add_argument('--menuconfig',action='store_true')
             c.add_argument('--sdr-bitstream', help='eRadioSDR v0911 design_1_wrapper.bit for V1.3 SDR NAND')
+            c.add_argument('--resume', action='store_true', help='resume Buildroot compilation in the existing output directory')
         if command=='verify':c.add_argument('--http-port',type=int,default=8073)
         if command=='recover':
             c.add_argument('--package',help='ready package supplying the RAM installer; omitted uses the catalog')
@@ -319,7 +320,7 @@ def execute(a):
         import shutil;shutil.copyfile(cfg,output);print(output);return 0
     if cmd=='build':
         stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-        result=builder.build(pr,a.variant,a.output or ROOT/'build/stage14'/f'{pr.board_id}-{a.variant}-{stamp}',config=a.config,reuse=not a.from_source,authorized_key=a.authorized_key,data_size=getattr(a,'data_size','auto'),sdr_bitstream=a.sdr_bitstream)
+        result=builder.build(pr,a.variant,a.output or ROOT/'build/stage14'/f'{pr.board_id}-{a.variant}-{stamp}',config=a.config,reuse=not a.from_source,authorized_key=a.authorized_key,data_size=getattr(a,'data_size','auto'),sdr_bitstream=a.sdr_bitstream,resume=a.resume)
         if a.features:
             from .manifest import sha256_file
             package=Path(result).parent/'package'

@@ -1,10 +1,12 @@
 diff --git a/init/clk.cpp b/init/clk.cpp
 --- a/init/clk.cpp
 +++ b/init/clk.cpp
-@@ -29,1 +29,3 @@
- #include <time.h>
+@@ -27,3 +27,5 @@
+ #include "misc.h"
+ #include "peri.h"
 +#include <cstdlib>
 +#include <cstring>
+ #include "eeprom.h"
 @@ -51,3 +53,6 @@
 -    if (kiwi.airband) {
 +    const char *profile = std::getenv("WEBSDR_ADC_CLOCK_PROFILE");

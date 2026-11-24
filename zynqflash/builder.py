@@ -79,7 +79,7 @@ def configure_v0911_fabric_clock(dtb):
     run('fdtput', '-t', 'u', dtb, provider, 'assigned-clock-rates', 62_500_000)
 
 
-def build(profile, variant, output, *, config=None, reuse=True, authorized_key=None, data_size='auto', sdr_bitstream=None):
+def build(profile, variant, output, *, config=None, reuse=True, authorized_key=None, data_size='auto', sdr_bitstream=None, resume=False):
     payload = None
     if sdr_bitstream is not None:
         if variant != 'sdr' or profile.board_id != 'antminer-s9-xc7010-v1.3':
@@ -87,18 +87,26 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
         payload = v0911_manager_payload(sdr_bitstream)
         # Previously built WebSDR binaries do not recognize the v0911 clock profile.
         reuse = False
-    output=Path(output).resolve(); output.mkdir(parents=True,exist_ok=False)
-    tree=output/'target'; package=output/'package';package.mkdir()
-    if config or not reuse:
-        brout=output/'buildroot';brout.mkdir()
-        if config: shutil.copyfile(config,brout/'.config')
+    output=Path(output).resolve()
+    tree=output/'target'; package=output/'package'
+    if resume:
+        if config or tree.exists() or not (output/'buildroot/.config').is_file() or not package.is_dir() or any(package.iterdir()):
+            raise ValueError('resume requires an existing Buildroot configuration and an empty package staging directory')
+    else:
+        output.mkdir(parents=True,exist_ok=False)
+        package.mkdir()
+    if config or not reuse or resume:
+        brout=output/'buildroot'
         cmd=['make','-C',ROOT/'buildroot/upstream',f'O={brout}',f'BR2_EXTERNAL={ROOT/"buildroot/external"}']
-        run(*cmd,'olddefconfig' if config else profile.data['builder']['defconfig'].format(variant=variant))
-        patches=ROOT/'buildroot/external/patches'
-        if patches.is_dir():
-            from .configuration import add_patch_directory
-            add_patch_directory(brout/'.config','$(BR2_EXTERNAL_WEBSDR_PATH)/patches')
-            run(*cmd,'olddefconfig')
+        if not resume:
+            brout.mkdir()
+            if config: shutil.copyfile(config,brout/'.config')
+            run(*cmd,'olddefconfig' if config else profile.data['builder']['defconfig'].format(variant=variant))
+            patches=ROOT/'buildroot/external/patches'
+            if patches.is_dir():
+                from .configuration import add_patch_directory
+                add_patch_directory(brout/'.config','$(BR2_EXTERNAL_WEBSDR_PATH)/patches')
+                run(*cmd,'olddefconfig')
         run(*cmd,'-j'+str(min(8,os.cpu_count() or 2)))
         source=brout/'target';cfg=brout/'.config'
     else:
@@ -252,7 +260,7 @@ mount -t tmpfs -o size=16m,nosuid,nodev tmpfs /var/cache || true
     kernel=(package/'zImage').resolve().as_posix();dtb_path=recovery_dtb.resolve().as_posix();ramdisk=(package/'recovery.cpio.gz').resolve().as_posix()
     its.write_text('/dts-v1/; / { description="ZynqFlash RAM recovery"; #address-cells=<1>; images { k { data=/incbin/("'+kernel+'"); type="kernel"; arch="arm"; os="linux"; compression="none"; load=<0x00200000>; entry=<0x00200000>; hash { algo="sha256"; }; }; f { data=/incbin/("'+dtb_path+'"); type="flat_dt"; arch="arm"; compression="none"; hash { algo="sha256"; }; }; r { data=/incbin/("'+ramdisk+'"); type="ramdisk"; arch="arm"; os="linux"; compression="none"; hash { algo="sha256"; }; }; }; configurations { default="ram"; ram { kernel="k"; fdt="f"; ramdisk="r"; }; }; };\n')
     run('mkimage','-f',its,package/'recovery.itb')
-    provenance={'buildroot_config_sha256':sha256_file(package/'buildroot.config'),'reused_existing_build':bool(not config and reuse),'configured_source':str(cfg.relative_to(ROOT)) if cfg.is_relative_to(ROOT) else str(cfg),'kernel_sha256':sha256_file(z),'rf_validated':False,'data_size_request':data_size}
+    provenance={'buildroot_config_sha256':sha256_file(package/'buildroot.config'),'reused_existing_build':bool(not config and reuse and not resume),'configured_source':str(cfg.relative_to(ROOT)) if cfg.is_relative_to(ROOT) else str(cfg),'kernel_sha256':sha256_file(z),'rf_validated':False,'data_size_request':data_size}
     if payload is not None:
         provenance['sdr_fpga'] = {'release': 'eRadioSDR v0911', 'manager_sha256': hashlib.sha256(payload).hexdigest()}
     firmware.seal(package,profile,variant,provenance);firmware.verify(package,profile)
