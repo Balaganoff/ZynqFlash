@@ -39,6 +39,11 @@ append_supervisor_log() {
 }
 
 selected_source_mode() {
+	# A hardware-only v0911 image may inherit an older /data test selection.
+	if [ -e /etc/init.d/S95sdr-fpga ] && [ ! -e /usr/share/zynqflash/websdr-test-source ]; then
+		printf '%s' hardware
+		return
+	fi
 	if [ -s "$SOURCE_MODE_FILE" ]; then IFS= read -r mode <"$SOURCE_MODE_FILE" || true; else mode=hardware; fi
 	case "$mode" in hardware|test) printf '%s' "$mode" ;; *) printf '%s' invalid ;; esac
 }
