@@ -141,14 +141,19 @@ mount -t tmpfs -o size=16m,nosuid,nodev tmpfs /var/cache || true
         init=ROOT/'buildroot/external/package/sdrdma-safe/S96sdrdma-safe'
         install_sdrdma_module(tree,module_out,init)
     install=profile.nand['installation'];idx=install['root_mtd_index']
+    bootargs = 'console=ttyPS0,115200'
+    if variant == 'sdr':
+        # Match the SDR Device Tree and vendor boot's clock policy.
+        bootargs += ' clk_ignore_unused earlycon'
+    bootargs += f' ubi.mtd={idx} root=ubi0:rootfs rootfstype=ubifs rw rootwait'
     # The selected DT must already describe this revision's independently verified map.
-    run('fdtput','-t','s',package/'system.dtb','/chosen','bootargs',f'console=ttyPS0,115200 ubi.mtd={idx} root=ubi0:rootfs rootfstype=ubifs rw rootwait')
+    run('fdtput','-t','s',package/'system.dtb','/chosen','bootargs',bootargs)
     if profile.data['boot']['kernel_format']=='uImage':
         run('mkimage','-A','arm','-O','linux','-T','kernel','-C','none','-a','0x00200000','-e','0x00200000','-n',f'ZynqFlash 0.3 {variant}','-d',package/'zImage',package/'uImage')
     else:
         (tree/'boot').mkdir(exist_ok=True);shutil.copyfile(package/'zImage',tree/'boot/zImage');shutil.copyfile(package/'system.dtb',tree/'boot/websdr.dtb')
         boot=profile.data['boot'];k=hex(boot['kernel_load']);d=hex(boot['dtb_load'])
-        script=output/'boot.cmd';script.write_text(f'ubi part {install["root_partition"]}\nubifsmount ubi0:rootfs\nubifsload {k} /boot/zImage\nubifsload {d} /boot/websdr.dtb\nsetenv bootargs console=ttyPS0,115200 ubi.mtd={idx} root=ubi0:rootfs rootfstype=ubifs rw rootwait\nbootz {k} - {d}\n')
+        script=output/'boot.cmd';script.write_text(f'ubi part {install["root_partition"]}\nubifsmount ubi0:rootfs\nubifsload {k} /boot/zImage\nubifsload {d} /boot/websdr.dtb\nsetenv bootargs {bootargs}\nbootz {k} - {d}\n')
         slot=install['slots']['boot-script']
         if slot.get('preserve_existing'):shutil.copyfile(ROOT/slot['artifact_source'],package/'boot.scr')
         else:run('mkimage','-A','arm','-T','script','-C','none','-n','ZynqFlash NAND boot','-d',script,package/'boot.scr')

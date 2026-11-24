@@ -19,6 +19,32 @@ the v0911 executable also leaves that call as a no-op. The archived executable
 and its configuration stay local. The NAND build still uses the pinned
 Buildroot application source and the safe driver.
 
+### Live v0911 SD reference on the experimental bench
+
+Strict SSH to `192.168.2.28` reached Ubuntu `WebSdr` with kernel
+`5.15.36-xilinx-v2022.2`. The read-only SLCR boot-mode check returned
+`0x5` (SD), root was `/dev/mmcblk0p2` (ext4), and `/proc/mtd` listed no
+devices. `MemTotal` was 506,416 KiB. The DT identifies a generic Zynq-7000,
+so the board revision still needs confirmation when switching to NAND.
+The live executable, SD BIT and FIT hashes match the audited v0911 artifacts.
+The running application has open descriptors for `/dev/sdrdma`,
+`/dev/spidev0.0` and `/dev/gpiochip0`.
+
+The vendor driver v11 counted 180 new GIC 61 (RX) and 70 new GIC 62
+(waterfall) interrupts over three seconds. GIC 63 did not increment in
+that window. The FPGA Manager reported `operating`. This establishes live
+PL interrupt activity in the SD stack. A known RF signal and sample content
+still need verification.
+
+The SD kernel has `clk_ignore_unused earlycon`, and its active FCLK1 is
+62.500 MHz, compared with the earlier NAND observation of about 100 MHz.
+Both DTs use `fclk-enable = <2>`. The firmware builder was dropping the
+SDR DTS clock policy when it rewrote `/chosen/bootargs`. SDR packaging now
+keeps `clk_ignore_unused earlycon` in both the generated DTB and generated
+UBIFS boot script. The policy leaves rate selection to the clock setup.
+The required rate for the NAND PL combination still needs verification.
+The SD reference was inspected with read-only commands.
+
 The local OpenZynqSDR_HW source tree documents an external AD9226 board.
 Its XDC maps the 12 ADC bus signals and puts `adc_clk` on Y17. The source
 constraints are a lead for a reproducible hardware build. Their relationship
