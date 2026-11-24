@@ -1,0 +1,8 @@
+{
+  "mtd-badblock-map.armv7": {
+    "sha256": "b1211f7378915acff03cae85e0acd02f4d5e54da28c5f8e26943244e5cc2ceae",
+    "architecture": "ARMv7 hard-float",
+    "source": "resources/mtd_badblock_map.c",
+    "qualification": "Stage 14 physical V1.3 bad-block map acquisition"
+  }
+}
