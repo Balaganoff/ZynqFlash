@@ -33,8 +33,11 @@ The running application has open descriptors for `/dev/sdrdma`,
 The vendor driver v11 counted 180 new GIC 61 (RX) and 70 new GIC 62
 (waterfall) interrupts over three seconds. GIC 63 did not increment in
 that window. The FPGA Manager reported `operating`. This establishes live
-PL interrupt activity in the SD stack. A known RF signal and sample content
-still need verification.
+PL interrupt activity in the SD stack. The owner confirmed that this same
+V1.3 assembly follows the eRadioSDR pinout and produces working waterfall
+and audio when booted from the v0911 SD image. The ADC is clocked from the
+PL in this assembly. A controlled known-signal measurement has not been
+recorded.
 
 The SD kernel has `clk_ignore_unused earlycon`, and its active FCLK1 is
 62.500 MHz, compared with the earlier NAND observation of about 100 MHz.
