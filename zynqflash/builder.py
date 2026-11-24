@@ -69,6 +69,8 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
         if variant != 'sdr' or profile.board_id != 'antminer-s9-xc7010-v1.3':
             raise ValueError('v0911 FPGA packaging requires the V1.3 SDR variant')
         payload = v0911_manager_payload(sdr_bitstream)
+        # Previously built WebSDR binaries do not recognize the v0911 clock profile.
+        reuse = False
     output=Path(output).resolve(); output.mkdir(parents=True,exist_ok=False)
     tree=output/'target'; package=output/'package';package.mkdir()
     if config or not reuse:

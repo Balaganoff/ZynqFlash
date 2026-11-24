@@ -1,0 +1,15 @@
+diff --git a/init/clk.cpp b/init/clk.cpp
+--- a/init/clk.cpp
++++ b/init/clk.cpp
+@@ -29,1 +29,3 @@
+ #include <time.h>
++#include <cstdlib>
++#include <cstring>
+@@ -51,3 +53,6 @@
+-    if (kiwi.airband) {
++    const char *profile = std::getenv("WEBSDR_ADC_CLOCK_PROFILE");
++    if (profile && std::strcmp(profile, "eradiosdr-v0911") == 0) {
++        adc_clock_hz = 61.44 * MHz;
++    } else if (kiwi.airband) {
+         adc_clock_hz = ADC_CLOCK_VHF;
+     }

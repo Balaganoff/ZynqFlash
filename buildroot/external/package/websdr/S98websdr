@@ -117,6 +117,8 @@ start_supervisor() {
 		log_to_ring <"$LOG_FIFO" &
 		logger_pid=$!
 		if [ "$mode" = test ]; then WEBSDR_TEST_SOURCE=1 "$APP" -log >"$LOG_FIFO" 2>&1 &
+		elif [ -e /run/zynqflash-sdr-fpga-ready ]; then
+			env -u WEBSDR_TEST_SOURCE WEBSDR_ADC_CLOCK_PROFILE=eradiosdr-v0911 "$APP" -log >"$LOG_FIFO" 2>&1 &
 		else env -u WEBSDR_TEST_SOURCE "$APP" -log >"$LOG_FIFO" 2>&1 & fi
 		app_pid=$!
 		ready_tries=0
