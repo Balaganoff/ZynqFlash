@@ -44,6 +44,10 @@ selected_source_mode() {
 }
 
 hardware_blocker() {
+	if [ -e /etc/init.d/S95sdr-fpga ] && [ ! -e /run/zynqflash-sdr-fpga-ready ]; then
+		printf 'v0911 fabric has not been loaded'
+		return 0
+	fi
 	state=unknown
 	[ -r /sys/class/fpga_manager/fpga0/state ] && IFS= read -r state </sys/class/fpga_manager/fpga0/state || true
 	[ "$state" = operating ] || { printf 'FPGA Manager state is %s' "$state"; return 0; }

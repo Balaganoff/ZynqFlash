@@ -1,0 +1,23 @@
+#!/bin/sh
+
+firmware=zynqflash/eradiosdr-v0911.bin
+manager=/sys/class/fpga_manager/fpga0
+ready=/run/zynqflash-sdr-fpga-ready
+
+case "$1" in
+	start)
+		[ ! -e "$ready" ] || exit 0
+		if [ -e /sys/bus/platform/devices/openzynqsdr/driver ]; then
+			echo 'SDR FPGA: stop the SDRDMA driver before loading fabric' >&2
+			exit 1
+		fi
+		[ -r "/lib/firmware/$firmware" ] &&
+			printf '%s\n' "$firmware" >"$manager/firmware" &&
+			[ "$(cat "$manager/state")" = operating ] &&
+			touch "$ready" && exit 0
+		echo 'SDR FPGA: v0911 fabric load failed' >&2
+		exit 1
+		;;
+	stop) exit 0 ;;
+	*) exit 1 ;;
+esac

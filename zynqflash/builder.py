@@ -1,6 +1,7 @@
 """Buildroot-configured root filesystems and profile-specific NAND artifacts."""
 from __future__ import annotations
 import json
+import hashlib
 import os
 import shutil
 import subprocess
@@ -49,7 +50,25 @@ def install_sdrdma_module(tree, module_out, init_script):
     shutil.copyfile(module_out/'sdrdma_safe.ko',module_dir/'sdrdma_safe.ko')
     init=tree/'etc/init.d/S96sdrdma-safe';init.parent.mkdir(parents=True,exist_ok=True)
     shutil.copyfile(init_script,init);init.chmod(0o755)
-def build(profile, variant, output, *, config=None, reuse=True, authorized_key=None, data_size='auto'):
+def v0911_manager_payload(bitstream):
+    data = Path(bitstream).read_bytes()
+    if hashlib.sha256(data).hexdigest() != '559ce4cf4ead1ab4ef3eb51d385d1737af0d5c3e9b7f237b2ab7c5cfb7797436':
+        raise ValueError('expected the standalone design_1_wrapper.bit from eRadioSDR v0911')
+    # The vendor BIT has a 160-byte container/preamble before the sync word.
+    payload = bytearray(data[160:])
+    for index in range(0, len(payload), 4):
+        payload[index:index + 4] = payload[index:index + 4][::-1]
+    if hashlib.sha256(payload).hexdigest() != '368d260fae42fb0055f3e5e104f4e76e40a2d444531bcc46b90c0f8d0fb2abab':
+        raise ValueError('converted v0911 FPGA Manager payload does not match the audited image')
+    return payload
+
+
+def build(profile, variant, output, *, config=None, reuse=True, authorized_key=None, data_size='auto', sdr_bitstream=None):
+    payload = None
+    if sdr_bitstream is not None:
+        if variant != 'sdr' or profile.board_id != 'antminer-s9-xc7010-v1.3':
+            raise ValueError('v0911 FPGA packaging requires the V1.3 SDR variant')
+        payload = v0911_manager_payload(sdr_bitstream)
     output=Path(output).resolve(); output.mkdir(parents=True,exist_ok=False)
     tree=output/'target'; package=output/'package';package.mkdir()
     if config or not reuse:
@@ -72,6 +91,17 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
     if variant=='linux' and '\nBR2_PACKAGE_WEBSDR=y' in '\n'+text: raise ValueError('Linux config contains WebSDR; select a clean config')
     if variant=='sdr' and not (source/'usr/bin/websdr.bin').is_file(): raise ValueError('SDR Buildroot lacks eRadioSDR')
     shutil.copytree(source,tree,symlinks=True)
+    if payload is not None:
+        firmware_dir = tree / 'lib/firmware/zynqflash'
+        firmware_dir.mkdir(parents=True, exist_ok=True)
+        (firmware_dir / 'eradiosdr-v0911.bin').write_bytes(payload)
+        loader = tree / 'etc/init.d/S95sdr-fpga'
+        shutil.copyfile(ROOT / 'buildroot/external/package/sdrdma-safe/S95sdr-fpga', loader)
+        loader.chmod(0o755)
+        # Cached Buildroot may predate the loader readiness check.
+        supervisor = tree / 'etc/init.d/S98websdr'
+        shutil.copyfile(ROOT / 'buildroot/external/package/websdr/S98websdr', supervisor)
+        supervisor.chmod(0o755)
     # Reused Buildroot artifacts predate DHCP defaults; apply the current
     # persistent network policy to every newly assembled firmware package.
     network_overlay=ROOT/'buildroot/external/board/zynqflash/overlay'
@@ -203,6 +233,8 @@ mount -t tmpfs -o size=16m,nosuid,nodev tmpfs /var/cache || true
     its.write_text('/dts-v1/; / { description="ZynqFlash RAM recovery"; #address-cells=<1>; images { k { data=/incbin/("'+kernel+'"); type="kernel"; arch="arm"; os="linux"; compression="none"; load=<0x00200000>; entry=<0x00200000>; hash { algo="sha256"; }; }; f { data=/incbin/("'+dtb_path+'"); type="flat_dt"; arch="arm"; compression="none"; hash { algo="sha256"; }; }; r { data=/incbin/("'+ramdisk+'"); type="ramdisk"; arch="arm"; os="linux"; compression="none"; hash { algo="sha256"; }; }; }; configurations { default="ram"; ram { kernel="k"; fdt="f"; ramdisk="r"; }; }; };\n')
     run('mkimage','-f',its,package/'recovery.itb')
     provenance={'buildroot_config_sha256':sha256_file(package/'buildroot.config'),'reused_existing_build':bool(not config and reuse),'configured_source':str(cfg.relative_to(ROOT)) if cfg.is_relative_to(ROOT) else str(cfg),'kernel_sha256':sha256_file(z),'rf_validated':False,'data_size_request':data_size}
+    if payload is not None:
+        provenance['sdr_fpga'] = {'release': 'eRadioSDR v0911', 'manager_sha256': hashlib.sha256(payload).hexdigest()}
     firmware.seal(package,profile,variant,provenance);firmware.verify(package,profile)
     dest=output/(profile.board_id+'-'+variant+'.pkg');firmware.archive(package,dest)
     return dest

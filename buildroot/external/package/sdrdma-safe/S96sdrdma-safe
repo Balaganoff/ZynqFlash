@@ -4,6 +4,10 @@ MODULE=sdrdma_safe
 
 case "$1" in
 	start)
+		if [ -e /etc/init.d/S95sdr-fpga ] && [ ! -e /run/zynqflash-sdr-fpga-ready ]; then
+			echo 'sdrdma-safe: v0911 fabric has not been loaded' >&2
+			exit 1
+		fi
 		if grep -q "^$MODULE " /proc/modules 2>/dev/null; then
 			[ -e /sys/bus/platform/devices/openzynqsdr/driver ] && [ -c /dev/sdrdma ] && exit 0
 			echo 'sdrdma-safe: module is loaded but openzynqsdr is not bound' >&2
