@@ -1,13 +1,19 @@
 diff --git a/init/clk.cpp b/init/clk.cpp
 --- a/init/clk.cpp
 +++ b/init/clk.cpp
-@@ -27,3 +27,5 @@
- #include "misc.h"
- #include "peri.h"
+@@ -29,6 +29,8 @@
+ #include "eeprom.h"
+ 
+ #include <time.h>
 +#include <cstdlib>
 +#include <cstring>
- #include "eeprom.h"
-@@ -51,3 +53,6 @@
+ 
+ #define CLK_PRINTF
+ #ifdef CLK_PRINTF
+@@ -48,7 +50,10 @@
+ void clock_init() {
+     bool err; // NB: all CFG_OPTIONAL because don't get defaulted early enough
+ 
 -    if (kiwi.airband) {
 +    const char *profile = std::getenv("WEBSDR_ADC_CLOCK_PROFILE");
 +    if (profile && std::strcmp(profile, "eradiosdr-v0911") == 0) {
@@ -15,3 +21,4 @@ diff --git a/init/clk.cpp b/init/clk.cpp
 +    } else if (kiwi.airband) {
          adc_clock_hz = ADC_CLOCK_VHF;
      }
+     else {
