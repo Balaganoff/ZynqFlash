@@ -63,6 +63,22 @@ def v0911_manager_payload(bitstream):
     return payload
 
 
+def configure_v0911_fabric_clock(dtb):
+    # The working vendor SD boot provides this PS reference to the fabric.
+    # The ADC sample clock is generated separately inside the loaded design.
+    provider = subprocess.check_output(
+        ['fdtget', '-t', 's', dtb, '/__symbols__', 'clkc'], text=True
+    ).strip()
+    phandle = subprocess.check_output(
+        ['fdtget', '-t', 'x', dtb, provider, 'phandle'], text=True
+    ).strip()
+    clock_names = subprocess.check_output(
+        ['fdtget', '-t', 's', dtb, provider, 'clock-output-names'], text=True
+    ).split()
+    run('fdtput', '-t', 'x', dtb, provider, 'assigned-clocks', phandle, f'{clock_names.index("fclk1"):x}')
+    run('fdtput', '-t', 'u', dtb, provider, 'assigned-clock-rates', 62_500_000)
+
+
 def build(profile, variant, output, *, config=None, reuse=True, authorized_key=None, data_size='auto', sdr_bitstream=None):
     payload = None
     if sdr_bitstream is not None:
@@ -162,6 +178,8 @@ mount -t tmpfs -o size=16m,nosuid,nodev tmpfs /var/cache || true
     from .storage import apply_profile_partitions
     apply_profile_partitions(profile,package/'system.dtb')
     if variant=='sdr':apply_sdrdma_device_tree(profile,package/'system.dtb')
+    if payload is not None:
+        configure_v0911_fabric_clock(package/'system.dtb')
     modules=z.parent/'modules/lib/modules'
     if modules.is_dir():shutil.copytree(modules,tree/'lib/modules',dirs_exist_ok=True,symlinks=True)
     if variant=='sdr':
