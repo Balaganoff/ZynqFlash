@@ -1,5 +1,27 @@
 # Stage 17 — hardware SDR and DHCP status
 
+## v0911 NAND integration and installation
+
+The hardware-only V1.3 package was built from pinned sources and the
+locally imported v0911 BIT. It programs the fabric from NAND before
+loading SDRDMA and prepares the WebSDR clock profile at 61.44 MHz.
+The Device Tree sets the PS FCLK1 reference to 62.5 MHz.
+
+The verified package was installed via the TFTP/UART RAM environment.
+MTD reported zero bad blocks and zero uncorrectable ECC failures. The
+installer retained a whole-NAND local backup, updated the rootfs volume
+in place, verified hashes for 56 files in `/data`, and verified readback
+of rootfs, kernel and DTB. The installed image booted without SD
+(`BOOT_MODE=4`), loaded v0911 through FPGA Manager and bound SDRDMA.
+The FSBL, U-Boot and boot-integrated PL image were preserved.
+
+In a UART-started NAND boot using the installed kernel, DTB and UBIFS,
+the driver reported 4,575 captured RX frames. No waterfall frames were
+observed and WebSDR repeatedly exited with signal 11 before serving
+streams. Audio and waterfall from NAND remain pending. On the next
+UART inspection the board was running the Ubuntu SD image again, so
+the failing NAND process was unavailable for crash capture.
+
 ## eRadioSDR v0911 audit (2026-11-24)
 
 The local `Antminer_eradiosdr_v0911(1).rar` passed UnRAR extraction. Its SHA256 is
