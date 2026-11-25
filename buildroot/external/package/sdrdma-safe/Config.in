@@ -1,0 +1,8 @@
+config BR2_PACKAGE_SDRDMA_SAFE
+	bool "Safe read-only eRadioSDR sdrdma ABI driver"
+	depends on BR2_LINUX_KERNEL
+	help
+	  Read-only FPGA-to-DDR capture driver for the original OpenZynqSDR
+	  sound and waterfall windows. It preserves RX_READ/WF_READ userspace ABI,
+	  uses the reserved-memory Device Tree region and platform IRQs, and never
+	  writes FPGA registers or arbitrary physical addresses.

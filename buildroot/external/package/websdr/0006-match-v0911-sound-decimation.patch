@@ -1,0 +1,45 @@
+diff --git a/init/clk.cpp b/init/clk.cpp
+--- a/init/clk.cpp
++++ b/init/clk.cpp
+@@ -47,11 +47,15 @@
+ 
+ double adc_clock_hz;
+ 
++bool clock_uses_v0911_profile() {
++    const char *profile = std::getenv("WEBSDR_ADC_CLOCK_PROFILE");
++    return profile && std::strcmp(profile, "eradiosdr-v0911") == 0;
++}
++
+ void clock_init() {
+     bool err; // NB: all CFG_OPTIONAL because don't get defaulted early enough
+ 
+-    const char *profile = std::getenv("WEBSDR_ADC_CLOCK_PROFILE");
+-    if (profile && std::strcmp(profile, "eradiosdr-v0911") == 0) {
++    if (clock_uses_v0911_profile()) {
+         adc_clock_hz = 61.44 * MHz;
+     } else if (kiwi.airband) {
+         adc_clock_hz = ADC_CLOCK_VHF;
+diff --git a/init/clk.h b/init/clk.h
+--- a/init/clk.h
++++ b/init/clk.h
+@@ -25,6 +25,7 @@
+ #include "web.h"
+ 
+ extern double adc_clock_hz;
++bool clock_uses_v0911_profile();
+ 
+ #define ADC_CLOCK_HF  (40.00 * MHz)
+ #define ADC_CLOCK_VHF (40.00 * MHz)
+diff --git a/main.cpp b/main.cpp
+--- a/main.cpp
++++ b/main.cpp
+@@ -234,7 +234,8 @@
+         wf_chans = (signature >> 8) & 0x0f;
+ 
+     snd_rate = SND_RATE_4CH;
+-    rx_decim = (int)(SOUND_DECIM); // ~12k
++    // The v0911 fabric decimates 61.44 MHz to exactly 12 kHz.
++    rx_decim = clock_uses_v0911_profile() ? 5120 : SOUND_DECIM;
+ 
+     bool no_wf = cfg_bool("no_wf", &err, CFG_OPTIONAL);
+     if (err) no_wf = false;

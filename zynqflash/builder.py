@@ -1,6 +1,7 @@
 """Buildroot-configured root filesystems and profile-specific NAND artifacts."""
 from __future__ import annotations
 import json
+import hashlib
 import os
 import shutil
 import subprocess
@@ -13,19 +14,100 @@ from .workspace import workspace
 ROOT=workspace()
 os.environ['PATH']=str(ROOT/'build/host-tools/bin')+os.pathsep+os.environ['PATH']
 def run(*args,**kw): subprocess.run(list(map(str,args)),check=True,**kw)
-def build(profile, variant, output, *, config=None, reuse=True, authorized_key=None, data_size='auto'):
-    output=Path(output).resolve(); output.mkdir(parents=True,exist_ok=False)
-    tree=output/'target'; package=output/'package';package.mkdir()
-    if config or not reuse:
-        brout=output/'buildroot';brout.mkdir()
-        if config: shutil.copyfile(config,brout/'.config')
+
+def apply_sdrdma_device_tree(profile, dtb):
+    spec=profile.data.get('sdrdma')
+    if not spec:raise ValueError(f'{profile.board_id} has no qualified SDRDMA Device Tree profile')
+    node='/openzynqsdr';memory=spec['reserved_memory_path']
+    compatible=subprocess.check_output(['fdtget','-t','s',dtb,node,'compatible'],text=True).strip().split('\0')[0]
+    if compatible!=spec['compatible']:raise ValueError('cached Device Tree openzynqsdr compatible differs from selected board profile')
+    reg=subprocess.check_output(['fdtget','-t','x',dtb,memory,'reg'],text=True).split()
+    actual=[int(value,16) for value in reg]
+    if actual!=[spec['reserved_base_bytes'],spec['reserved_size_bytes']]:raise ValueError('cached Device Tree SDR reserved-memory geometry differs from selected board profile')
+    irq_cells=subprocess.check_output(['fdtget','-t','x',dtb,node,'interrupts'],text=True).split()
+    irq_values=[int(value,16) for value in irq_cells]
+    if len(irq_values)!=9 or irq_values[::3]!=[0]*3 or [32+irq_values[i] for i in (1,4,7)]!=spec['gic_hwirqs']:
+        raise ValueError('cached Device Tree SDR IRQ mapping differs from selected board profile')
+    phandle=subprocess.check_output(['fdtget','-t','x',dtb,memory,'phandle'],text=True).strip()
+    run('fdtput','-t','x',dtb,node,'memory-region',phandle)
+    run('fdtput','-t','s',dtb,node,'interrupt-names','rx','wf0','wf1')
+    bound=subprocess.check_output(['fdtget','-t','x',dtb,node,'memory-region'],text=True).strip()
+    if bound.lower()!=phandle.lower():raise ValueError('failed to bind SDRDMA reserved-memory phandle into Device Tree')
+
+def configure_rootfs_network(tree, overlay):
+    tree=Path(tree);overlay=Path(overlay)
+    init=tree/'etc/init.d/S39network-config';init.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(overlay/'etc/init.d/S39network-config',init);init.chmod(0o755)
+    (tree/'etc/hostname').write_text('zynqflash\n')
+    interfaces=tree/'etc/network/interfaces';interfaces.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(overlay/'etc/network/interfaces',interfaces)
+
+def install_sdrdma_module(tree, module_out, init_script):
+    tree=Path(tree);module_out=Path(module_out)
+    release=(module_out/'kernelrelease').read_text().strip()
+    if not release or '/' in release:raise ValueError('invalid generated SDRDMA kernel release')
+    module_dir=tree/'lib/modules'/release/'extra';module_dir.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(module_out/'sdrdma_safe.ko',module_dir/'sdrdma_safe.ko')
+    init=tree/'etc/init.d/S96sdrdma-safe';init.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copyfile(init_script,init);init.chmod(0o755)
+def v0911_manager_payload(bitstream):
+    data = Path(bitstream).read_bytes()
+    if hashlib.sha256(data).hexdigest() != '559ce4cf4ead1ab4ef3eb51d385d1737af0d5c3e9b7f237b2ab7c5cfb7797436':
+        raise ValueError('expected the standalone design_1_wrapper.bit from eRadioSDR v0911')
+    # Strip the .bit container header and retain the bus-width detection
+    # preamble, as U-Boot's fpga loadb does on the original v0911 SD image.
+    payload = bytearray(data[112:])
+    for index in range(0, len(payload), 4):
+        payload[index:index + 4] = payload[index:index + 4][::-1]
+    if hashlib.sha256(payload).hexdigest() != '40199027113760db613fbea92f77fa93a31519f738df2f99c9009ca6407dee3c':
+        raise ValueError('converted v0911 FPGA Manager payload does not match the audited image')
+    return payload
+
+
+def configure_v0911_fabric_clock(dtb):
+    # The working vendor SD boot provides this PS reference to the fabric.
+    # The ADC sample clock is generated separately inside the loaded design.
+    provider = subprocess.check_output(
+        ['fdtget', '-t', 's', dtb, '/__symbols__', 'clkc'], text=True
+    ).strip()
+    phandle = subprocess.check_output(
+        ['fdtget', '-t', 'x', dtb, provider, 'phandle'], text=True
+    ).strip()
+    clock_names = subprocess.check_output(
+        ['fdtget', '-t', 's', dtb, provider, 'clock-output-names'], text=True
+    ).split()
+    run('fdtput', '-t', 'x', dtb, provider, 'assigned-clocks', phandle, f'{clock_names.index("fclk1"):x}')
+    run('fdtput', '-t', 'u', dtb, provider, 'assigned-clock-rates', 62_500_000)
+
+
+def build(profile, variant, output, *, config=None, reuse=True, authorized_key=None, data_size='auto', sdr_bitstream=None, resume=False):
+    payload = None
+    if sdr_bitstream is not None:
+        if variant != 'sdr' or profile.board_id != 'antminer-s9-xc7010-v1.3':
+            raise ValueError('v0911 FPGA packaging requires the V1.3 SDR variant')
+        payload = v0911_manager_payload(sdr_bitstream)
+        # Previously built WebSDR binaries do not recognize the v0911 clock profile.
+        reuse = False
+    output=Path(output).resolve()
+    tree=output/'target'; package=output/'package'
+    if resume:
+        if config or tree.exists() or not (output/'buildroot/.config').is_file() or not package.is_dir() or any(package.iterdir()):
+            raise ValueError('resume requires an existing Buildroot configuration and an empty package staging directory')
+    else:
+        output.mkdir(parents=True,exist_ok=False)
+        package.mkdir()
+    if config or not reuse or resume:
+        brout=output/'buildroot'
         cmd=['make','-C',ROOT/'buildroot/upstream',f'O={brout}',f'BR2_EXTERNAL={ROOT/"buildroot/external"}']
-        run(*cmd,'olddefconfig' if config else profile.data['builder']['defconfig'].format(variant=variant))
-        patches=ROOT/'buildroot/external/patches'
-        if patches.is_dir():
-            from .configuration import add_patch_directory
-            add_patch_directory(brout/'.config','$(BR2_EXTERNAL_WEBSDR_PATH)/patches')
-            run(*cmd,'olddefconfig')
+        if not resume:
+            brout.mkdir()
+            if config: shutil.copyfile(config,brout/'.config')
+            run(*cmd,'olddefconfig' if config else profile.data['builder']['defconfig'].format(variant=variant))
+            patches=ROOT/'buildroot/external/patches'
+            if patches.is_dir():
+                from .configuration import add_patch_directory
+                add_patch_directory(brout/'.config','$(BR2_EXTERNAL_WEBSDR_PATH)/patches')
+                run(*cmd,'olddefconfig')
         run(*cmd,'-j'+str(min(8,os.cpu_count() or 2)))
         source=brout/'target';cfg=brout/'.config'
     else:
@@ -36,6 +118,24 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
     if variant=='linux' and '\nBR2_PACKAGE_WEBSDR=y' in '\n'+text: raise ValueError('Linux config contains WebSDR; select a clean config')
     if variant=='sdr' and not (source/'usr/bin/websdr.bin').is_file(): raise ValueError('SDR Buildroot lacks eRadioSDR')
     shutil.copytree(source,tree,symlinks=True)
+    if payload is not None:
+        # The v0911 receiver owns the attenuator GPIOs and their LEDs.
+        (tree / 'etc/init.d/S97leds').unlink(missing_ok=True)
+        (tree / 'opt/websdr/bin/led-controller').unlink(missing_ok=True)
+        firmware_dir = tree / 'lib/firmware/zynqflash'
+        firmware_dir.mkdir(parents=True, exist_ok=True)
+        (firmware_dir / 'eradiosdr-v0911.bin').write_bytes(payload)
+        loader = tree / 'etc/init.d/S95sdr-fpga'
+        shutil.copyfile(ROOT / 'buildroot/external/package/sdrdma-safe/S95sdr-fpga', loader)
+        loader.chmod(0o755)
+        # Cached Buildroot may predate the loader readiness check.
+        supervisor = tree / 'etc/init.d/S98websdr'
+        shutil.copyfile(ROOT / 'buildroot/external/package/websdr/S98websdr', supervisor)
+        supervisor.chmod(0o755)
+    # Reused Buildroot artifacts predate DHCP defaults; apply the current
+    # persistent network policy to every newly assembled firmware package.
+    network_overlay=ROOT/'buildroot/external/board/zynqflash/overlay'
+    configure_rootfs_network(tree,network_overlay)
     # Reusable images use checksum-pinned upstream defaults, never owner settings.
     from .sanitize import clean, WEBSDR_ARCHIVE
     admin=clean(tree,sdr_source=ROOT/'buildroot/upstream/dl/websdr'/WEBSDR_ARCHIVE if variant=='sdr' else None,board_id=profile.board_id)
@@ -89,17 +189,33 @@ mount -t tmpfs -o size=16m,nosuid,nodev tmpfs /var/cache || true
     shutil.copyfile(z,package/'zImage');shutil.copyfile(dtb,package/'system.dtb')
     from .storage import apply_profile_partitions
     apply_profile_partitions(profile,package/'system.dtb')
+    if variant=='sdr':apply_sdrdma_device_tree(profile,package/'system.dtb')
+    if payload is not None:
+        configure_v0911_fabric_clock(package/'system.dtb')
     modules=z.parent/'modules/lib/modules'
     if modules.is_dir():shutil.copytree(modules,tree/'lib/modules',dirs_exist_ok=True,symlinks=True)
+    if variant=='sdr':
+        kernel_out=b.get('kernel_build_output')
+        if not kernel_out:
+            raise ValueError(f'{profile.board_id} has no qualified kernel build tree for the safe SDRDMA module')
+        module_out=output/'sdrdma-module'
+        run(ROOT/'tools/build_sdrdma_safe.sh',ROOT/kernel_out,module_out)
+        init=ROOT/'buildroot/external/package/sdrdma-safe/S96sdrdma-safe'
+        install_sdrdma_module(tree,module_out,init)
     install=profile.nand['installation'];idx=install['root_mtd_index']
+    bootargs = 'console=ttyPS0,115200'
+    if variant == 'sdr':
+        # Match the SDR Device Tree and vendor boot's clock policy.
+        bootargs += ' clk_ignore_unused earlycon'
+    bootargs += f' ubi.mtd={idx} root=ubi0:rootfs rootfstype=ubifs rw rootwait'
     # The selected DT must already describe this revision's independently verified map.
-    run('fdtput','-t','s',package/'system.dtb','/chosen','bootargs',f'console=ttyPS0,115200 ubi.mtd={idx} root=ubi0:rootfs rootfstype=ubifs rw rootwait')
+    run('fdtput','-t','s',package/'system.dtb','/chosen','bootargs',bootargs)
     if profile.data['boot']['kernel_format']=='uImage':
         run('mkimage','-A','arm','-O','linux','-T','kernel','-C','none','-a','0x00200000','-e','0x00200000','-n',f'ZynqFlash 0.3 {variant}','-d',package/'zImage',package/'uImage')
     else:
         (tree/'boot').mkdir(exist_ok=True);shutil.copyfile(package/'zImage',tree/'boot/zImage');shutil.copyfile(package/'system.dtb',tree/'boot/websdr.dtb')
         boot=profile.data['boot'];k=hex(boot['kernel_load']);d=hex(boot['dtb_load'])
-        script=output/'boot.cmd';script.write_text(f'ubi part {install["root_partition"]}\nubifsmount ubi0:rootfs\nubifsload {k} /boot/zImage\nubifsload {d} /boot/websdr.dtb\nsetenv bootargs console=ttyPS0,115200 ubi.mtd={idx} root=ubi0:rootfs rootfstype=ubifs rw rootwait\nbootz {k} - {d}\n')
+        script=output/'boot.cmd';script.write_text(f'ubi part {install["root_partition"]}\nubifsmount ubi0:rootfs\nubifsload {k} /boot/zImage\nubifsload {d} /boot/websdr.dtb\nsetenv bootargs {bootargs}\nbootz {k} - {d}\n')
         slot=install['slots']['boot-script']
         if slot.get('preserve_existing'):shutil.copyfile(ROOT/slot['artifact_source'],package/'boot.scr')
         else:run('mkimage','-A','arm','-T','script','-C','none','-n','ZynqFlash NAND boot','-d',script,package/'boot.scr')
@@ -148,7 +264,9 @@ mount -t tmpfs -o size=16m,nosuid,nodev tmpfs /var/cache || true
     kernel=(package/'zImage').resolve().as_posix();dtb_path=recovery_dtb.resolve().as_posix();ramdisk=(package/'recovery.cpio.gz').resolve().as_posix()
     its.write_text('/dts-v1/; / { description="ZynqFlash RAM recovery"; #address-cells=<1>; images { k { data=/incbin/("'+kernel+'"); type="kernel"; arch="arm"; os="linux"; compression="none"; load=<0x00200000>; entry=<0x00200000>; hash { algo="sha256"; }; }; f { data=/incbin/("'+dtb_path+'"); type="flat_dt"; arch="arm"; compression="none"; hash { algo="sha256"; }; }; r { data=/incbin/("'+ramdisk+'"); type="ramdisk"; arch="arm"; os="linux"; compression="none"; hash { algo="sha256"; }; }; }; configurations { default="ram"; ram { kernel="k"; fdt="f"; ramdisk="r"; }; }; };\n')
     run('mkimage','-f',its,package/'recovery.itb')
-    provenance={'buildroot_config_sha256':sha256_file(package/'buildroot.config'),'reused_existing_build':bool(not config and reuse),'configured_source':str(cfg.relative_to(ROOT)) if cfg.is_relative_to(ROOT) else str(cfg),'kernel_sha256':sha256_file(z),'rf_validated':False,'data_size_request':data_size}
+    provenance={'buildroot_config_sha256':sha256_file(package/'buildroot.config'),'reused_existing_build':bool(not config and reuse and not resume),'configured_source':str(cfg.relative_to(ROOT)) if cfg.is_relative_to(ROOT) else str(cfg),'kernel_sha256':sha256_file(z),'rf_validated':False,'data_size_request':data_size}
+    if payload is not None:
+        provenance['sdr_fpga'] = {'release': 'eRadioSDR v0911', 'manager_sha256': hashlib.sha256(payload).hexdigest()}
     firmware.seal(package,profile,variant,provenance);firmware.verify(package,profile)
     dest=output/(profile.board_id+'-'+variant+'.pkg');firmware.archive(package,dest)
     return dest

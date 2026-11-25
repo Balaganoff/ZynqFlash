@@ -1,0 +1,84 @@
+#!/bin/sh
+# Apply the persistent ZynqFlash network profile before S40network runs.
+CONFIG=${ZYNQFLASH_NETWORK_CONFIG:-/data/config/zynqflash/network.conf}
+OUT=${ZYNQFLASH_INTERFACES_FILE:-/etc/network/interfaces}
+HOSTNAME_FILE=${ZYNQFLASH_HOSTNAME_FILE:-/etc/hostname}
+RESOLV_FILE=${ZYNQFLASH_RESOLV_FILE:-/etc/resolv.conf}
+TXN_ROOT=${ZYNQFLASH_NETWORK_TXN_ROOT:-/data/config/zynqflash/network-transactions}
+ROLLBACK_LOG=${ZYNQFLASH_NETWORK_LOG:-/tmp/zynqflash-network.log}
+HOSTNAME_BIN=${ZYNQFLASH_HOSTNAME_BIN:-hostname}
+
+recover_pending() {
+	for txn in "$TXN_ROOT"/*; do
+		[ -f "$txn/pending" ] || continue
+		if [ -f "$txn/network.was-absent" ]; then rm -f "$CONFIG"; else [ ! -f "$txn/network.before" ] || cp "$txn/network.before" "$CONFIG"; fi
+		[ ! -f "$txn/interfaces.before" ] || cp "$txn/interfaces.before" "$OUT"
+		if [ -f "$txn/hostname.was-absent" ]; then rm -f "$HOSTNAME_FILE"; else [ ! -f "$txn/hostname.before" ] || cp "$txn/hostname.before" "$HOSTNAME_FILE"; fi
+		if [ -f "$txn/resolv.was-absent" ]; then rm -f "$RESOLV_FILE"; else [ ! -f "$txn/resolv.before" ] || cp "$txn/resolv.before" "$RESOLV_FILE"; fi
+		killall udhcpc 2>/dev/null || true; rm -f /var/run/udhcpc.eth0.pid
+		rm -f "$txn/pending"
+		printf '%s network change rolled back after unconfirmed boot\n' "$(date)" >>"$ROLLBACK_LOG"
+	done
+}
+
+valid_ipv4() {
+	printf '%s\n' "$1" | awk -F. 'NF != 4 {exit 1} {for (i=1;i<=4;i++) if ($i !~ /^[0-9][0-9]?[0-9]?$/ || $i+0 > 255) exit 1}'
+}
+
+valid_dns() {
+	oldifs=$IFS; IFS=,
+	for addr in $1; do [ -z "$addr" ] || valid_ipv4 "$addr" || { IFS=$oldifs; return 1; }; done
+	IFS=$oldifs
+}
+
+apply_config() {
+	if [ ! -r "$CONFIG" ]; then
+		if [ -r "$HOSTNAME_FILE" ]; then IFS= read -r hostname <"$HOSTNAME_FILE" || true; [ -z "$hostname" ] || "$HOSTNAME_BIN" "$hostname"; fi
+		return 0
+	fi
+	mode= hostname= address= prefix= netmask= gateway= dns=
+	while IFS='=' read -r key value; do
+		case "$key" in
+			MODE) mode=$value;; HOSTNAME) hostname=$value;; ADDRESS) address=$value;;
+			PREFIX) prefix=$value;; NETMASK) netmask=$value;; GATEWAY) gateway=$value;;
+			DNS) dns=$value;; ''|\#*) :;; *) echo "invalid network key: $key" >&2; return 1;;
+		esac
+	done <"$CONFIG"
+	case "$hostname" in ''|*[!A-Za-z0-9.-]*|.*|*.) echo 'invalid hostname in persistent network config' >&2; return 1;; esac
+	case "$mode" in
+		dhcp)
+			printf 'auto lo\niface lo inet loopback\n\nauto eth0\niface eth0 inet dhcp\n' >"$OUT.tmp" || return 1
+			mv "$OUT.tmp" "$OUT"
+			: >"$RESOLV_FILE.tmp" || return 1
+			mv "$RESOLV_FILE.tmp" "$RESOLV_FILE"
+			;;
+		static)
+			valid_ipv4 "$address" && valid_ipv4 "$netmask" || { echo 'invalid address or netmask' >&2; return 1; }
+			case "$prefix" in ''|*[!0-9]*) echo 'invalid prefix' >&2; return 1;; esac
+			[ "$prefix" -ge 1 ] && [ "$prefix" -le 30 ] || { echo 'prefix must be 1..30' >&2; return 1; }
+			[ -z "$gateway" ] || valid_ipv4 "$gateway" || { echo 'invalid gateway' >&2; return 1; }
+			[ -z "$dns" ] || valid_dns "$dns" || { echo 'invalid DNS list' >&2; return 1; }
+			{
+				printf 'auto lo\niface lo inet loopback\n\nauto eth0\niface eth0 inet static\n address %s\n netmask %s\n' "$address" "$netmask"
+				[ -z "$gateway" ] || printf ' gateway %s\n' "$gateway"
+			} >"$OUT.tmp" || return 1
+			mv "$OUT.tmp" "$OUT"
+			: >"$RESOLV_FILE.tmp"
+			oldifs=$IFS; IFS=,
+			for addr in $dns; do [ -z "$addr" ] || printf 'nameserver %s\n' "$addr" >>"$RESOLV_FILE.tmp"; done
+			IFS=$oldifs
+			mv "$RESOLV_FILE.tmp" "$RESOLV_FILE"
+			;;
+		*) echo 'invalid network mode in persistent config' >&2; return 1;;
+	esac
+	printf '%s\n' "$hostname" >"$HOSTNAME_FILE.tmp" || return 1
+	mv "$HOSTNAME_FILE.tmp" "$HOSTNAME_FILE"
+	"$HOSTNAME_BIN" "$hostname"
+}
+
+case "$1" in
+	start|restart|reload) recover_pending; apply_config;;
+	apply-pending) apply_config;;
+	stop) :;;
+	*) echo "Usage: $0 {start|stop|restart|reload}" >&2; exit 1;;
+esac

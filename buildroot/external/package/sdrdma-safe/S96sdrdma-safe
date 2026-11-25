@@ -1,0 +1,88 @@
+#!/bin/sh
+
+MODULE=sdrdma_safe
+FPGA_LOADER=/etc/init.d/S95sdr-fpga
+FPGA_READY=/run/zynqflash-sdr-fpga-ready
+RX_READY=/run/zynqflash-sdr-rx-ready
+STATS=/sys/class/misc/sdrdma/stats
+
+driver_ready() {
+	[ -e /sys/bus/platform/devices/openzynqsdr/driver ] && [ -c /dev/sdrdma ]
+}
+
+bind_driver() {
+	if grep -q "^$MODULE " /proc/modules 2>/dev/null; then
+		driver_ready && return 0
+		echo 'sdrdma-safe: module is loaded but openzynqsdr is not bound' >&2
+		return 1
+	fi
+	# A static device node may outlive an earlier module unload.
+	[ ! -c /dev/sdrdma ] || rm -f /dev/sdrdma
+	for module in /lib/modules/*/extra/sdrdma_safe.ko /lib/modules/*/sdrdma_safe.ko; do
+		[ -f "$module" ] || continue
+		if insmod "$module"; then
+			driver_ready && return 0
+			echo 'sdrdma-safe: openzynqsdr probe did not create the expected device' >&2
+			return 1
+		fi
+	done
+	echo 'sdrdma-safe: module unavailable or openzynqsdr probe failed' >&2
+	return 1
+}
+
+wait_for_rx() {
+	previous_irq=0
+	for sample in 0 1 2 3; do
+		read -r irq frames rest <"$STATS" || return 1
+		irq=${irq#rx_irq=}
+		frames=${frames#rx_frames=}
+		# The pre-start queue holds three frames. Require it to fill
+		# and an IRQ advance after the first observation.
+		if [ "$sample" -gt 0 ] && [ "$frames" -ge 3 ] && [ "$irq" -gt "$previous_irq" ]; then
+			return 0
+		fi
+		previous_irq=$irq
+		[ "$sample" -eq 3 ] || sleep 1
+	done
+	echo "sdrdma-safe: RX startup stalled (irq=$irq frames=$frames)" >&2
+	return 1
+}
+
+case "$1" in
+	start)
+		if [ ! -x "$FPGA_LOADER" ]; then
+			bind_driver
+			exit $?
+		fi
+		if [ ! -e "$FPGA_READY" ]; then
+			echo 'sdrdma-safe: v0911 fabric has not been loaded' >&2
+			exit 1
+		fi
+		rm -f "$RX_READY"
+		for attempt in 1 2 3; do
+			bind_driver || exit 1
+			if wait_for_rx; then
+				touch "$RX_READY"
+				exit $?
+			fi
+			[ "$attempt" -ne 3 ] || break
+			echo 'sdrdma-safe: v0911 RX idle, reloading fabric before WebSDR' >&2
+			"$0" stop || exit 1
+			rm -f "$FPGA_READY"
+			"$FPGA_LOADER" start || exit 1
+		done
+		echo 'sdrdma-safe: v0911 produced no RX frames after three loads' >&2
+		exit 1
+		;;
+	stop)
+		if grep -q "^$MODULE " /proc/modules 2>/dev/null; then rmmod "$MODULE" || exit $?; fi
+		rm -f "$RX_READY"
+		;;
+	restart|reload)
+		"$0" stop || exit $?
+		"$0" start
+		;;
+	*) echo "Usage: $0 {start|stop|restart}" >&2; exit 1;;
+esac
+
+exit 0

@@ -2,7 +2,7 @@ name: ZynqFlash CI
 
 on:
   push:
-    branches: [main, 'release/**', 'feature/**', 'stage16-universal-platform']
+    branches: [main, 'release/**', 'feature/**', 'stage16-universal-platform', 'stage17-hardware-sdr']
   pull_request:
   workflow_dispatch:
 
@@ -29,11 +29,19 @@ jobs:
           python -m unittest discover -s tests -p 'test_stage14.py' -v
           python -m unittest discover -s tests -p 'test_stage15.py' -v
           python -m unittest discover -s tests -p 'test_stage16.py' -v
+          python -m unittest discover -s tests -p 'test_stage17.py' -v
+          python -m unittest discover -s tests -p 'test_stage17_network.py' -v
+          python -m unittest discover -s tests -p 'test_stage17_ssh_keys.py' -v
+          python -m unittest discover -s tests -p 'test_stage17_v0711.py' -v
       - name: Verify CLI entry point
         run: |
           zynqflash --help
           python3 zynqflash.py install --help
           python3 zynqflash.py customize --help
+          python3 zynqflash.py sdr --help
+          python3 zynqflash.py sdr diagnose --help
+          python3 zynqflash.py network --help
+          python3 zynqflash.py network set --help
       - name: Verify installed recovery resources outside checkout
         run: |
           cd "$(mktemp -d)"

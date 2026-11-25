@@ -1,0 +1,13 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "xlnx,zynq-7000";
+
+	fragment@0 {
+		target-path = "/openzynqsdr";
+		__overlay__ {
+			memory-region = <&reserved>;
+		};
+	};
+};

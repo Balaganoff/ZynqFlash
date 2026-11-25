@@ -1,0 +1,36 @@
+diff --git a/net/services.cpp b/net/services.cpp
+--- a/net/services.cpp
++++ b/net/services.cpp
+@@ -21,6 +21,7 @@
+ #include "types.h"
+ #include "config.h"
+ #include "services.h"
++#include "clk.h"
+ #include "mem.h"
+ #include "misc.h"
+ #include "timer.h"
+@@ -776,17 +777,21 @@
+ }
+ 
+ void services_start() {
++    bool local_receiver = clock_uses_v0911_profile();
+ #ifdef WEBSDR_TEST_SOURCE_AVAILABLE
+     const char *test_source = getenv("WEBSDR_TEST_SOURCE");
+-    if (test_source && strcmp(test_source, "1") == 0) {
+-        lprintf("network maintenance services disabled for software test source\n");
++    local_receiver |= test_source && strcmp(test_source, "1") == 0;
++#endif
++    if (local_receiver) {
++        if (clock_uses_v0911_profile() && !disable_led_task)
++            CreateTask(led_task, NULL, ADMIN_PRIORITY);
++        lprintf("WebSDR local receiver profile: network maintenance disabled\n");
+         if (find_local_IPs(0))
+             lprintf("local interface discovery ready for local admin authentication\n");
+         else
+             lprintf("local interface unavailable; local admin authentication remains restricted\n");
+         return;
+     }
+-#endif
+     init_curl();
+ 
+     net.serno = serial_number;

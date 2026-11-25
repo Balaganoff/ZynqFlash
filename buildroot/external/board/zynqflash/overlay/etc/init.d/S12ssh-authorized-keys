@@ -1,0 +1,75 @@
+#!/bin/sh
+# Link authorized keys from persistent /data before Dropbear starts.
+KEYS_FILE=${ZYNQFLASH_AUTHORIZED_KEYS:-/data/config/zynqflash/ssh/authorized_keys}
+SSH_STORE=${KEYS_FILE%/*}
+AUTH_DIR=/root/.ssh
+AUTHORIZED=$AUTH_DIR/authorized_keys
+DROPBEAR_DIR=/etc/dropbear
+
+persist_dropbear_keys() {
+	[ -d "$DROPBEAR_DIR" ] || return 0
+	# Create persistent keys before Dropbear's -R fallback can generate
+	# ephemeral copies in the root filesystem on a clean first boot.
+	for type in ed25519 ecdsa rsa; do
+		name=dropbear_${type}_host_key
+		persistent=$SSH_STORE/$name
+		if [ ! -s "$persistent" ] && [ ! -s "$DROPBEAR_DIR/$name" ]; then
+			if command -v dropbearkey >/dev/null 2>&1; then
+				dropbearkey -t "$type" -f "$persistent" >/dev/null 2>&1 || return 1
+				chmod 0600 "$persistent" || return 1
+				chown 0:0 "$persistent" || return 1
+			fi
+		fi
+	done
+	for source in "$DROPBEAR_DIR"/*_host_key "$DROPBEAR_DIR"/*_host_key.pub; do
+		[ -s "$source" ] || continue
+		name=${source##*/}
+		persistent=$SSH_STORE/$name
+		if [ ! -s "$persistent" ]; then
+			cp "$source" "$persistent" || return 1
+			chmod 0600 "$persistent" || return 1
+			chown 0:0 "$persistent" || return 1
+		fi
+		if [ "$(readlink "$source" 2>/dev/null)" != "$persistent" ]; then
+			rm -f "$source" || return 1
+			ln -s "$persistent" "$source" || return 1
+		fi
+	done
+	for persistent in "$SSH_STORE"/*_host_key "$SSH_STORE"/*_host_key.pub; do
+		[ -s "$persistent" ] || continue
+		link=$DROPBEAR_DIR/${persistent##*/}
+		[ -e "$link" ] || ln -s "$persistent" "$link" || return 1
+	done
+}
+
+start() {
+	awk '$2 == "/data" && $3 == "ubifs" { mounted=1 } END { exit !mounted }' /proc/mounts || {
+		echo 'ssh-authorized-keys: /data unavailable; retaining existing SSH keys' >&2
+		return 0
+	}
+	umask 077
+	mkdir -p "$AUTH_DIR" || return 1
+	mkdir -p "${KEYS_FILE%/*}" || return 1
+	chmod 0700 "$AUTH_DIR" || return 1
+	persist_dropbear_keys || return 1
+	[ -f "$KEYS_FILE" ] || [ -f "$AUTHORIZED" ] || return 0
+	if [ ! -f "$KEYS_FILE" ]; then cp "$AUTHORIZED" "$KEYS_FILE" || return 1; fi
+	if [ -f "$AUTHORIZED" ] && [ "$(readlink "$AUTHORIZED" 2>/dev/null)" != "$KEYS_FILE" ]; then
+		tmp=$KEYS_FILE.merge.$$
+		cp "$KEYS_FILE" "$tmp" || return 1
+		while IFS= read -r key || [ -n "$key" ]; do
+			case "$key" in ''|\#*) continue;; esac
+			grep -Fqx "$key" "$tmp" || printf '%s\n' "$key" >>"$tmp" || return 1
+		done <"$AUTHORIZED"
+		chmod 0600 "$tmp" && mv "$tmp" "$KEYS_FILE" || return 1
+	fi
+	chmod 0600 "$KEYS_FILE" || return 1
+	rm -f "$AUTHORIZED" || return 1
+	ln -s "$KEYS_FILE" "$AUTHORIZED"
+}
+
+case "$1" in
+	start|restart|reload) start;;
+	stop) :;;
+	*) echo "Usage: $0 {start|stop|restart|reload}" >&2; exit 1;;
+esac

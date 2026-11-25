@@ -1,0 +1,82 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -53,7 +53,6 @@
+ pkg_check_modules(ZLIB REQUIRED zlib)
+ pkg_check_modules(FDKAAC REQUIRED fdk-aac)
+ pkg_check_modules(GPS REQUIRED libgps)
+-pkg_check_modules(UNWIND REQUIRED libunwind)
+ pkg_check_modules(SQLite3 REQUIRED sqlite3)
+ pkg_check_modules(CURL REQUIRED libcurl)
+ pkg_check_modules(CONFIG REQUIRED libconfig++)
+@@ -251,7 +250,6 @@
+     ${ZLIB_LIBRARIES}
+     ${GPS_LIBRARIES}
+     ${FDKAAC_LIBRARIES}
+-    "$<$<NOT:$<BOOL:${WEBSDR_TEST_SOURCE_AVAILABLE}>>:${UNWIND_LIBRARIES}>"
+     ${CONFIG_LIBRARIES}
+     ${CURL_LIBRARIES}
+ )
+diff --git a/support/printf.cpp b/support/printf.cpp
+--- a/support/printf.cpp
++++ b/support/printf.cpp
+@@ -23,9 +23,6 @@
+ #include <stdarg.h>
+ #include <time.h>
+ 
+-#define UNW_LOCAL_ONLY
+-#include <libunwind.h>
+-#include <cxxabi.h>
+ 
+ bool log_foreground_mode = false;
+ static bool log_ordinary_printfs = false;
+@@ -48,48 +45,9 @@
+ #pragma clang diagnostic push
+ #pragma clang diagnostic ignored "-Winline-asm"
+ void kiwi_backtrace(const char* id, u4_t printf_type) {
+-#ifdef WEBSDR_TEST_SOURCE_AVAILABLE
++    // Stack unwinding on the Buildroot ARM worker stacks can fault.
+     (void)id;
+     (void)printf_type;
+-    return;
+-#else
+-    unw_cursor_t cursor;
+-    unw_context_t context;
+-    char symbol[256];
+-
+-    unw_getcontext(&context);
+-    unw_init_local(&cursor, &context);
+-
+-    int n = 0;
+-    printf("%s:\n", id);
+-    unw_word_t last_ip = 0;
+-    while (unw_step(&cursor)) {
+-        unw_word_t ip, sp, off;
+-
+-        unw_get_reg(&cursor, UNW_REG_IP, &ip);
+-        unw_get_reg(&cursor, UNW_REG_SP, &sp);
+-
+-        const char* name;
+-
+-        if (!unw_get_proc_name(&cursor, symbol, sizeof(symbol), &off)) {
+-            int status;
+-            size_t length = sizeof(symbol);
+-            if ((name = abi::__cxa_demangle(symbol, symbol, &length, &status)) == 0)
+-                name = "<unknown>";
+-        }
+-
+-        if (last_ip == ip)
+-            break;
+-
+-        last_ip = ip;
+-        printf("#%-2d 0x%016" PRIxPTR " sp=0x%016" PRIxPTR " %s + 0x%" PRIxPTR "\n",
+-               ++n,
+-               static_cast<uintptr_t>(ip),
+-               static_cast<uintptr_t>(sp),
+-               name,
+-               static_cast<uintptr_t>(off));
+-    }
+-#endif
+ }
+ #pragma clang diagnostic pop
+ 

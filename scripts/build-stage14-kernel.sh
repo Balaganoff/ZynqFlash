@@ -3,8 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 base=$PWD
 src="$base/research/sources/linux-xlnx-2022.2"
-out="$base/build/stage14/kernel"
 cache="$base/build/stage13/partitioned-kernel"
+out="$cache/out"
 driver=drivers/mtd/nand/raw/pl35x-nand-controller.c
 [[ $(git -C "$src" rev-parse HEAD) == 19984dd147fa7fbb7cb14b17400263ad0925c189 ]]
 [[ -z $(git -C "$src" status --porcelain) ]] || { echo 'Kernel source must be clean' >&2; exit 2; }

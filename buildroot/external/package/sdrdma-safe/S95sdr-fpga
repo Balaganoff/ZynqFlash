@@ -1,0 +1,44 @@
+#!/bin/sh
+
+firmware=zynqflash/eradiosdr-v0911.bin
+manager=/sys/class/fpga_manager/fpga0
+ready=/run/zynqflash-sdr-fpga-ready
+
+configure_hp0_width()
+{
+	# This v0911 fabric uses the 64-bit AXI HP0 interface. NAND boot can
+	# leave HP0 in 32-bit mode, which leaves the Q words stale in DDR.
+	# Clear only 32BitEn in AFI_RDCHAN_CTRL and AFI_WRCHAN_CTRL.
+	for reg in 0xf8008000 0xf8008014; do
+		value=$(devmem "$reg" 32) || return 1
+		expected=$((value & ~1))
+		[ "$((value))" -ne "$expected" ] || continue
+		devmem "$reg" 32 "$expected" || return 1
+		value=$(devmem "$reg" 32) || return 1
+		[ "$((value))" -eq "$expected" ] || return 1
+	done
+}
+
+case "$1" in
+	start)
+		grep -qs ' / ubifs ' /proc/mounts || exit 0
+		[ ! -e "$ready" ] || exit 0
+		if [ -e /sys/bus/platform/devices/openzynqsdr/driver ]; then
+			echo 'SDR FPGA: stop the SDRDMA driver before loading fabric' >&2
+			exit 1
+		fi
+		if [ -r "/lib/firmware/$firmware" ]; then
+			configure_hp0_width || {
+				echo 'SDR FPGA: could not configure 64-bit AXI HP0' >&2
+				exit 1
+			}
+			printf '%s\n' "$firmware" >"$manager/firmware" &&
+				[ "$(cat "$manager/state")" = operating ] &&
+				touch "$ready" && exit 0
+		fi
+		echo 'SDR FPGA: v0911 fabric load failed' >&2
+		exit 1
+		;;
+	stop) exit 0 ;;
+	*) exit 1 ;;
+esac

@@ -1,0 +1,25 @@
+diff --git a/extensions/DRM/DRM.cpp b/extensions/DRM/DRM.cpp
+--- a/extensions/DRM/DRM.cpp
++++ b/extensions/DRM/DRM.cpp
+@@ -6,6 +6,8 @@
+ #include "mem.h"
+ #include "rx_util.h"
+ #include "peri.h"
++#include <cstdlib>
++#include <cstring>
+ 
+ #ifdef DRM
+     #include "DRM_main.h"
+@@ -350,6 +352,12 @@
+ 
+ void DRM_main()
+ {
++    const char *profile = std::getenv("WEBSDR_ADC_CLOCK_PROFILE");
++    if (profile && std::strcmp(profile, "eradiosdr-v0911") == 0) {
++        printf("DRM extension disabled in the v0911 receiver profile\n");
++        return;
++    }
++
+ #ifdef WEBSDR_TEST_SOURCE_AVAILABLE
+     if (fpga_test_source_enabled()) {
+         printf("DRM extension idle in software-test mode; no DRM input is configured\n");

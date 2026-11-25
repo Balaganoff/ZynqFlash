@@ -1,0 +1,22 @@
+{
+  "antminer-s9-xc7010-v1.3": {
+    "initial_baud": 115200,
+    "transfer_baud": 115200,
+    "fit_address": 134217728,
+    "temporary_address": 201326592,
+    "chunk_bytes": 921600,
+    "minimum_dram_bytes": 536870912,
+    "ps_idcode_address": 4160750896,
+    "ps_device_mask": 126976,
+    "ps_device_value": 8192,
+    "factory_uboot": "2014.01-gfb1d3e7",
+    "stock_validation": "pending",
+    "sd_required": false,
+    "usable_dram_bytes": 520093696,
+    "nand_geometry": {
+      "page_bytes": 2048,
+      "oob_bytes": 64,
+      "eraseblock_bytes": 131072
+    }
+  }
+}

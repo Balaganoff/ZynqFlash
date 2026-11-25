@@ -700,6 +700,8 @@
 		compatible = "openzynqsdr";
 		interrupt-parent = <0x04>;
 		interrupts = <0x00 0x1d 0x01 0x00 0x1e 0x01 0x00 0x1f 0x01>;
+		interrupt-names = "rx", "wf0", "wf1";
+		memory-region = <&reserved>;
 	};
 
 	__symbols__ {

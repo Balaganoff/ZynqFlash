@@ -14,6 +14,10 @@ expected=9b7e25a74e87dac1e05d399444295e254a3073a056101e3197a859490e5701cd
 if [[ ! -f "$archive" ]]; then curl -fL "https://toolchains.bootlin.com/downloads/releases/toolchains/armv7-eabihf/tarballs/$name.tar.xz" -o "$archive"; fi
 printf '%s  %s\n' "$expected" "$archive" | sha256sum -c -
 [[ -d build/toolchains/$name ]] || tar -xJf "$archive" -C build/toolchains
+if [[ ${1:-} == --userspace-only ]]; then
+    printf 'Pinned Buildroot and toolchain are ready.\n'
+    exit 0
+fi
 src="$base/research/sources/linux-xlnx-2022.2"
 if [[ ! -d "$src/.git" ]]; then git clone --filter=blob:none https://github.com/Xilinx/linux-xlnx.git "$src"; fi
 [[ $(git -C "$src" rev-parse HEAD) == "$linux_commit" ]] || git -C "$src" checkout "$linux_commit"

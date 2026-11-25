@@ -1,0 +1,155 @@
+diff --git a/zynq/peri.cpp b/zynq/peri.cpp
+--- a/zynq/peri.cpp
++++ b/zynq/peri.cpp
+@@ -106,6 +106,7 @@
+ struct gpiod_line_bulk amp_gpio_lines;
+ 
+ struct gpiod_line *led_line = NULL;
++static struct gpiod_line_bulk v0911_attn_lines;
+ 
+ /// @brief Used for Amp gain controlling
+ struct gpiod_chip *gpio_chip;
+@@ -157,10 +158,18 @@
+     static const char *const chip_path = GPIO_CHIP_NAME;
+     static unsigned int line_offsets[GPIO_VGA_NUM_LINES] = { AMP_LTCH_MIO, AMP_CLK_MIO, AMP_DATA_MIO };
+     int res = request_output_lines(chip_path, line_offsets, GPIO_VGA_NUM_LINES);
+-    if (!res) 
++    if (res <= 0)
+     {
+ 		sys_panic("Failed to init Amp GPIO");
+ 	}
++
++    if (clock_uses_v0911_profile()) {
++        unsigned int offsets[] = { 37, 38 };
++        const int values[] = { 0, 0 };
++        if (gpiod_chip_get_lines(gpio_chip, offsets, 2, &v0911_attn_lines) ||
++            gpiod_line_request_bulk_output(&v0911_attn_lines, "v0911_attenuator", values))
++            sys_panic("Failed to request v0911 attenuator GPIOs MIO37/MIO38");
++    }
+ 
+     // set default attn to 0
+     rf_attn_set(0);
+@@ -175,6 +184,21 @@
+ #ifdef WEBSDR_TEST_SOURCE_AVAILABLE
+     if (fpga_test_source_enabled()) return;
+ #endif
++    if (clock_uses_v0911_profile()) {
++        // v0911: MIO37 controls the red LED/10 dB bit; MIO38 the green LED/20 dB bit.
++        int mode = 0;
++        if (f > -31 && f <= 0) {
++            switch (static_cast<int>(f)) {
++            case -10: mode = 1; break;
++            case -20: mode = 2; break;
++            case -30: mode = 3; break;
++            }
++        }
++        const int values[] = { mode & 1, mode >> 1 };
++        if (gpiod_line_set_value_bulk(&v0911_attn_lines, values))
++            lprintf("Failed to set v0911 attenuator (MIO37/MIO38)\n");
++        return;
++    }
+     printf("Set AD8370 with %f\n", f);
+     gpio_send_vga_gain_db(f);
+ 
+@@ -193,7 +217,8 @@
+         return;
+     }
+ 
+-    gpiod_line_release(led_line);
++    if (led_line) gpiod_line_release(led_line);
++    if (clock_uses_v0911_profile()) gpiod_line_release_bulk(&v0911_attn_lines);
+     gpiod_line_release_bulk(&amp_gpio_lines);
+     gpiod_chip_close(gpio_chip);
+ 
+diff --git a/rx/rx_cmd.cpp b/rx/rx_cmd.cpp
+--- a/rx/rx_cmd.cpp
++++ b/rx/rx_cmd.cpp
+@@ -750,8 +750,8 @@
+                     conn->isPassword = is_password;
+ 
+                     if (stream_snd_or_wf || stream_admin_or_mfg) {
+-                        send_msg(conn, SM_NO_DEBUG, "MSG version_maj=%d version_min=%d platform=%d ext_clk=%d",
+-                                 version_maj, version_min, kiwi.platform, kiwi.ext_clk);
++                        send_msg(conn, SM_NO_DEBUG, "MSG version_maj=%d version_min=%d platform=%d ext_clk=%d rf_attn_v0911=%d",
++                                 version_maj, version_min, kiwi.platform, kiwi.ext_clk, clock_uses_v0911_profile());
+                     }
+ 
+                     // send cfg once to javascript
+diff --git a/web/kiwi/kiwi.js b/web/kiwi/kiwi.js
+--- a/web/kiwi/kiwi.js
++++ b/web/kiwi/kiwi.js
+@@ -121,6 +121,7 @@
+    RF_ATTN_ALLOW_LOCAL_ONLY: 1,
+    RF_ATTN_ALLOW_LOCAL_OR_PASSWORD_ONLY: 2,
+    rf_attn: 0,
++   rf_attn_v0911: false,
+    rf_attn_disabled: false,
+    
+    freq_memory: [],
+@@ -2883,6 +2884,10 @@
+ 			kiwi.platform = parseInt(param[1]);
+ 			break;
+ 
++      case "rf_attn_v0911":
++         kiwi.rf_attn_v0911 = param[1] === '1';
++         break;
++
+ 		case "ext_clk":
+ 			kiwi.ext_clk = parseInt(param[1]);
+ 			break;
+diff --git a/web/openwebrx/openwebrx.js b/web/openwebrx/openwebrx.js
+--- a/web/openwebrx/openwebrx.js
++++ b/web/openwebrx/openwebrx.js
+@@ -10051,12 +10051,21 @@
+ 
+    // rf
+    kiwi.rf_attn = +initCookie('last_rf_attn', cfg.init.rf_attn);
+-	w3_el("id-optbar-rf").innerHTML =
+-      w3_col_percent('w3-valign/class-slider',
++   if (kiwi.rf_attn_v0911 && ![0, -10, -20, -30].includes(kiwi.rf_attn))
++      kiwi.rf_attn = 0;
++   var attn_control = kiwi.rf_attn_v0911
++      ? w3_div('w3-valign',
++         w3_text('w3-text-css-orange', 'RF ATTN:') +
++         [0, -10, -20, -30].map(db => w3_button(
++            'id-attn-' + (-db) + ' w3-ext-btn' +
++               (db === kiwi.rf_attn ? ' w3-selection-green' : ''),
++            db + ' dB', 'rf_attn_v0911_click', db)).join(''))
++      : w3_col_percent('w3-valign/class-slider',
+          w3_text('w3-text-css-orange', 'RF attn'), 19,
+          w3_slider('id-rf-attn w3-wheel', '', '', kiwi.rf_attn, -20.0, 34.0, 1.0, 'rf_attn_cb'), 60,
+          w3_div('id-field-rf-attn class-slider'), 19
+-      ) +
++      );
++   w3_el('id-optbar-rf').innerHTML = attn_control +
+       w3_hr('|border-color:grey; margin:4px 6px 4px 0') +
+       w3_div('id-optbar-rf-container');
+ 
+@@ -10368,8 +10377,27 @@
+ // rf controls
+ ////////////////////////////////
+ 
++function rf_attn_v0911_click(path, val, first)
++{
++   if (first) return;
++   rf_attn_cb(path, val);
++   writeCookie('last_rf_attn', val);
++   freqset_select();
++}
++
+ function rf_attn_cb(path, val, done, first, update)
+ {
++   if (kiwi.rf_attn_v0911) {
++      var db = +val;
++      if (![0, -10, -20, -30].includes(db)) db = 0;
++      kiwi.rf_attn = db;
++      [0, -10, -20, -30].forEach(value => {
++         var button = w3_el('id-attn-' + (-value));
++         if (button) button.classList.toggle('w3-selection-green', db === value);
++      });
++      if (update != true) snd_send('SET rf_attn=' + db);
++      return;
++   }
+    //console.log('rf_attn_cb val='+ val +' done='+ done +' first='+ first +' update='+ update +' kiwi.rf_attn='+ kiwi.rf_attn);
+    //if (first) kiwi_trace();
+   
