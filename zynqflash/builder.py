@@ -54,11 +54,12 @@ def v0911_manager_payload(bitstream):
     data = Path(bitstream).read_bytes()
     if hashlib.sha256(data).hexdigest() != '559ce4cf4ead1ab4ef3eb51d385d1737af0d5c3e9b7f237b2ab7c5cfb7797436':
         raise ValueError('expected the standalone design_1_wrapper.bit from eRadioSDR v0911')
-    # The vendor BIT has a 160-byte container/preamble before the sync word.
-    payload = bytearray(data[160:])
+    # Strip the .bit container header and retain the bus-width detection
+    # preamble, as U-Boot's fpga loadb does on the original v0911 SD image.
+    payload = bytearray(data[112:])
     for index in range(0, len(payload), 4):
         payload[index:index + 4] = payload[index:index + 4][::-1]
-    if hashlib.sha256(payload).hexdigest() != '368d260fae42fb0055f3e5e104f4e76e40a2d444531bcc46b90c0f8d0fb2abab':
+    if hashlib.sha256(payload).hexdigest() != '40199027113760db613fbea92f77fa93a31519f738df2f99c9009ca6407dee3c':
         raise ValueError('converted v0911 FPGA Manager payload does not match the audited image')
     return payload
 
