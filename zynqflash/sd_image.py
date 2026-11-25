@@ -46,7 +46,7 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination):
         sdr = firmware.unpack(inputs / "stage17-sdr.pkg", scratch / "sdr")
         verify = firmware.verify(sdr, profile)
         check_images(profile, sdr, verify)
-        if verify["variant"] != "sdr" or "rf_working_commit" not in verify["provenance"]:
+        if verify["variant"] != "sdr" or verify["provenance"].get("rf_working_commit") != "2ce53a6":
             raise ValueError("SD catalog requires the saved and verified Stage 17 SDR package")
         reference = sdr / "boot-image.bin"
         boot_reference = {"size": reference.stat().st_size, "sha256": sha256_file(reference)}
@@ -101,6 +101,9 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination):
         installer_dtb = scratch / "installer.dtb"
         shutil.copyfile(dtb, installer_dtb)
         apply_profile_partitions(profile, installer_dtb)
+        # The V1.3 design declares no SD write-protect pin (xlnx,has-wp=0).
+        # The installer needs writable scratch and backup storage on its SD.
+        run("fdtput", installer_dtb, "/axi/mmc@e0100000", "disable-wp")
         run("fdtput", "-t", "s", installer_dtb, "/chosen", "bootargs",
             "console=ttyPS0,115200 root=/dev/ram0 rdinit=/init")
         its = scratch / "installer.its"

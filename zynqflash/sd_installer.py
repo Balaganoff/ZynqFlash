@@ -20,7 +20,7 @@ import threading
 from urllib.parse import parse_qs
 
 from . import backup, firmware
-from .engines.nand import check_images, flash, require_ram, restore
+from .engines.nand import check_images, flash, journal, require_ram, restore
 from .hardware.detect import inspect, qualify
 from .manifest import sha256_file
 from .profile import BoardProfile
@@ -173,12 +173,24 @@ class Installer:
             state = self.records / key
             state.mkdir(mode=0o700)
             log = state / "transaction.jsonl"
+            (self.scratch / "last-transaction").write_text(key)
+            journal(log, "operation_started", action=action)
             auditor = Path(__file__).with_name("resources") / "mtd-badblock-map.armv7"
             try:
+                if action in CONFIRMATIONS:
+                    geometry = self.profile.nand["geometry"]
+                    backup_size = geometry["size_bytes"] // geometry["page_data_bytes"] * (
+                        geometry["page_data_bytes"] + geometry["oob_bytes"])
+                    root_name = self.profile.nand["installation"]["root_partition"]
+                    recovery_size = self.profile.nand["partitions"][root_name]["size_bytes"] + 16 * 1024**2
+                    free_bytes = shutil.disk_usage(self.scratch).free
+                    if free_bytes < recovery_size + (0 if action == "restore" else backup_size):
+                        raise ValueError("Insufficient SD space for the operation and its recovery staging")
                 if action == "backup":
                     saved = backup.acquire(self.board, self.profile, state / "nand-backup", audit_tool=auditor)
                     if not saved["whole_nand_covered"]:
                         raise ValueError("Backup coverage incomplete")
+                    journal(log, "backup_verified")
                     return f"Verified NAND backup {key}"
                 if action == "restore":
                     if selection not in self.backups():
@@ -207,10 +219,13 @@ class Installer:
                 self.board.run("sync")
 
     def progress(self):
-        states = sorted((p for p in self.records.iterdir()), reverse=True)
-        if not states:
+        marker = self.scratch / "last-transaction"
+        if not marker.is_file():
             return "No transactions yet."
-        state = states[0]
+        name = marker.read_text()
+        if not IDENTIFIER.fullmatch(name):
+            return "Opening transaction journal…"
+        state = self.records / name
         parts = [state.name]
         for name in ("transaction.jsonl", "error.txt"):
             file = state / name
@@ -228,7 +243,7 @@ def uart(installer):
         print(f"\nZynqFlash Installer 1.0 | Web pairing code: {installer.token or 'waiting for entropy'}\n")
         for key, row in installer.images.items():
             print(f"{key}: {row['name']} — {row['description']}")
-        print("verify / install / reinitialize / backup / restore / progress / shell")
+        print("verify / install / reinitialize / backup / restore / progress / web / shell")
         try:
             action = input("> ").strip()
             if action == "shell":
@@ -236,6 +251,10 @@ def uart(installer):
                 continue
             if action == "progress":
                 print(installer.progress())
+                continue
+            if action == "web":
+                print(installer.board.run("ip -4 addr show dev eth0", check=False))
+                print("Web UI port 8080")
                 continue
             if action not in {"verify", "backup", *CONFIRMATIONS}:
                 print("Select a listed operation.")

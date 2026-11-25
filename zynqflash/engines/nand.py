@@ -155,11 +155,17 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
                  ((wanted_data_bytes is not None and old_data_bytes==wanted_data_bytes) or
                   (wanted_data_bytes is None and old_data_bytes is not None) or
                   (wanted_data_bytes is None and old_data_bytes is None)))
+        if inplace and not inherit_access:
+            # Offline installs may start from unfamiliar UBI contents. Validate
+            # that the engine's fixed device node really names rootfs.
+            attached=ssh.run('cat /sys/class/ubi/ubi0/mtd_num /sys/class/ubi/ubi0_0/name '
+                             '2>/dev/null || true').splitlines()
+            inplace=attached==[device_index,'rootfs']
         if not inplace and not allow_reformat:
             ssh.run(f'ubidetach /dev/ubi_ctrl -m {device_index}',mutate=True,check=False)
             raise FlashError('root/data volumes do not fit an in-place update; explicit reinitialization required')
         if not inherit_access and inplace and old_data_bytes is not None:
-            data_source=ssh.run('set -e; mkdir -p /mnt/zynqflash-data; '
+            data_source=ssh.run('set -e; set -o pipefail; mkdir -p /mnt/zynqflash-data; '
                 'mount -t ubifs -o ro ubi0:data /mnt/zynqflash-data; '
                 'trap "umount /mnt/zynqflash-data" EXIT; cd /mnt/zynqflash-data; '
                 'find . -type f ! -name .zynqflash-data-v1 -exec sha256sum {} \\; | sort; cd /',
