@@ -13,7 +13,6 @@ import json
 from pathlib import Path
 import re
 import secrets
-import shlex
 import shutil
 import subprocess
 import tempfile
@@ -217,7 +216,8 @@ class Installer:
             file = state / name
             if file.is_file():
                 if name.endswith(".jsonl"):
-                    parts.extend(json.loads(line)["event"] for line in file.read_text().splitlines())
+                    parts.extend(json.loads(line)["event"] for line in file.read_text().splitlines(keepends=True)
+                                 if line.endswith("\n"))
                 else:
                     parts.append(file.read_text())
         return "\n".join(parts)

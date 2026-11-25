@@ -11,7 +11,7 @@ option BR2_PACKAGE_MTD_UBIUPDATEVOL
 case "$kind" in
     installer)
         sed -i '/^BR2_ROOTFS_OVERLAY=/d; /^BR2_ROOTFS_POST_FAKEROOT_SCRIPT=/d; /^BR2_PACKAGE_DROPBEAR=/d' "$output/.config"
-        option BR2_PACKAGE_PYTHON3 BR2_PACKAGE_DTC
+        option BR2_PACKAGE_PYTHON3 BR2_PACKAGE_DTC BR2_PACKAGE_DTC_PROGRAMS
         ;;
     developer)
         option BR2_PACKAGE_GDB BR2_PACKAGE_GDB_SERVER BR2_PACKAGE_STRACE BR2_PACKAGE_TCPDUMP
@@ -29,8 +29,8 @@ done
 case "$kind" in
     installer) test -x "$output/target/usr/bin/python3"; test -x "$output/target/usr/bin/fdtget" ;;
     developer)
-        for executable in /usr/bin/gdbserver /usr/bin/strace /usr/bin/make /usr/bin/gpioinfo /usr/bin/file /usr/sbin/tcpdump /usr/sbin/i2cdetect; do
-            test -x "$output/target$executable"
+        for executable in gdbserver strace make gpioinfo file tcpdump i2cdetect; do
+            test -x "$output/target/usr/bin/$executable" || test -x "$output/target/usr/sbin/$executable"
         done
         ;;
 esac
