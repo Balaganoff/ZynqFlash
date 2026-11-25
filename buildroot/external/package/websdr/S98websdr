@@ -49,8 +49,8 @@ selected_source_mode() {
 }
 
 hardware_blocker() {
-	if [ -e /etc/init.d/S95sdr-fpga ] && [ ! -e /run/zynqflash-sdr-fpga-ready ]; then
-		printf 'v0911 fabric has not been loaded'
+	if [ -e /etc/init.d/S95sdr-fpga ] && [ ! -e /run/zynqflash-sdr-rx-ready ]; then
+		printf 'v0911 SDRDMA has not captured its first RX frame'
 		return 0
 	fi
 	state=unknown
