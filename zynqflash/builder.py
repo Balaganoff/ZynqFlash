@@ -119,6 +119,9 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
     if variant=='sdr' and not (source/'usr/bin/websdr.bin').is_file(): raise ValueError('SDR Buildroot lacks eRadioSDR')
     shutil.copytree(source,tree,symlinks=True)
     if payload is not None:
+        # The v0911 receiver owns the attenuator GPIOs and their LEDs.
+        (tree / 'etc/init.d/S97leds').unlink(missing_ok=True)
+        (tree / 'opt/websdr/bin/led-controller').unlink(missing_ok=True)
         firmware_dir = tree / 'lib/firmware/zynqflash'
         firmware_dir.mkdir(parents=True, exist_ok=True)
         (firmware_dir / 'eradiosdr-v0911.bin').write_bytes(payload)

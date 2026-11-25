@@ -9,7 +9,7 @@ diff --git a/net/services.cpp b/net/services.cpp
  #include "mem.h"
  #include "misc.h"
  #include "timer.h"
-@@ -776,17 +777,19 @@
+@@ -776,17 +777,21 @@
  }
  
  void services_start() {
@@ -21,6 +21,8 @@ diff --git a/net/services.cpp b/net/services.cpp
 +    local_receiver |= test_source && strcmp(test_source, "1") == 0;
 +#endif
 +    if (local_receiver) {
++        if (clock_uses_v0911_profile() && !disable_led_task)
++            CreateTask(led_task, NULL, ADMIN_PRIORITY);
 +        lprintf("WebSDR local receiver profile: network maintenance disabled\n");
          if (find_local_IPs(0))
              lprintf("local interface discovery ready for local admin authentication\n");
