@@ -31,11 +31,21 @@ bind_driver() {
 }
 
 wait_for_rx() {
-	for delay in 1 1 1; do
-		grep -Eq '(^| )rx_frames=[1-9][0-9]*( |$)' "$STATS" && return 0
-		sleep "$delay"
+	previous_irq=0
+	for sample in 0 1 2 3; do
+		read -r irq frames rest <"$STATS" || return 1
+		irq=${irq#rx_irq=}
+		frames=${frames#rx_frames=}
+		# The pre-start queue holds three frames. Require it to fill
+		# and an IRQ advance after the first observation.
+		if [ "$sample" -gt 0 ] && [ "$frames" -ge 3 ] && [ "$irq" -gt "$previous_irq" ]; then
+			return 0
+		fi
+		previous_irq=$irq
+		[ "$sample" -eq 3 ] || sleep 1
 	done
-	grep -Eq '(^| )rx_frames=[1-9][0-9]*( |$)' "$STATS"
+	echo "sdrdma-safe: RX startup stalled (irq=$irq frames=$frames)" >&2
+	return 1
 }
 
 case "$1" in
