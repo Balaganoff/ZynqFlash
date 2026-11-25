@@ -1,0 +1,73 @@
+name: ZynqFlash SD installer
+on:
+  push:
+    branches: [installer-1.0]
+    paths:
+      - '.github/workflows/sd-installer.yml'
+      - 'scripts/build-sd-installer*'
+      - 'zynqflash/sd_*'
+      - 'buildroot/external/**'
+  workflow_dispatch:
+    inputs:
+      board_input_run:
+        description: 'Optional run ID containing private licensed installer-board-inputs artifact'
+        required: false
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  userspace:
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [installer, minimal, developer]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y bc bison build-essential cpio flex rsync unzip
+      - run: bash scripts/prepare-stage14-sources.sh --userspace-only
+      - run: bash scripts/build-sd-installer-userspace.sh "${{ matrix.kind }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sd-userspace-${{ matrix.kind }}
+          path: build/sd-userspace/${{ matrix.kind }}/userspace-${{ matrix.kind }}.tar.gz
+          if-no-files-found: error
+  kernel:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y bc bison build-essential cpio device-tree-compiler flex libelf-dev libncurses-dev libssl-dev rsync
+      - run: bash scripts/prepare-stage14-sources.sh
+      - run: JOBS="$(nproc)" bash scripts/build-stage14-kernel.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sd-kernel
+          path: |
+            build/stage13/partitioned-kernel/zImage
+            build/stage13/nand-install/nand-system.dtb
+          if-no-files-found: error
+  image:
+    if: inputs.board_input_run != ''
+    needs: [userspace, kernel]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: build/installer-ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-board-inputs
+          path: build/installer-inputs
+          run-id: ${{ inputs.board_input_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: sudo apt-get update && sudo apt-get install -y device-tree-compiler dosfstools e2fsprogs fdisk mtd-utils mtools u-boot-tools
+      - run: bash scripts/build-sd-installer-image.sh build/installer-ci build/installer-inputs build/installer-image
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZynqFlash-Installer-1.0-V1.3
+          path: |
+            build/installer-image/*.img.gz
+            build/installer-image/SHA256SUMS
+          if-no-files-found: error

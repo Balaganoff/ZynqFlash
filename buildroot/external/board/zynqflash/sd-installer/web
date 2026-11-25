@@ -1,0 +1,17 @@
+#!/bin/sh
+case "$1" in
+	start)
+		[ -s /run/zynqflash-state ] || exit 0
+		export PYTHONPATH=/usr/lib/zynqflash-installer
+		(
+			umask 077
+			python3 -c 'import secrets; print(secrets.token_hex(16))' >/run/zynqflash-web-code.new &&
+				mv /run/zynqflash-web-code.new /run/zynqflash-web-code &&
+				exec python3 -m zynqflash.sd_installer web
+		) &
+		echo "$!" >/run/zynqflash-web.pid
+		;;
+	stop)
+		start-stop-daemon -K -p /run/zynqflash-web.pid
+		;;
+esac

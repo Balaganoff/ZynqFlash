@@ -1,0 +1,7 @@
+#!/bin/sh
+if [ -s /run/zynqflash-state ]; then
+	export PYTHONPATH=/usr/lib/zynqflash-installer
+	exec python3 -m zynqflash.sd_installer uart
+fi
+printf '%s\n' 'Installer SD or SD boot mode was not verified. Maintenance shell.'
+exec /bin/sh -l

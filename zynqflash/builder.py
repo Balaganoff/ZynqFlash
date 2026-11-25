@@ -80,7 +80,8 @@ def configure_v0911_fabric_clock(dtb):
     run('fdtput', '-t', 'u', dtb, provider, 'assigned-clock-rates', 62_500_000)
 
 
-def build(profile, variant, output, *, config=None, reuse=True, authorized_key=None, data_size='auto', sdr_bitstream=None, resume=False):
+def build(profile, variant, output, *, config=None, reuse=True, authorized_key=None, data_size='auto',
+          sdr_bitstream=None, resume=False, prebuilt=None, boot_reference=None):
     payload = None
     if sdr_bitstream is not None:
         if variant != 'sdr' or profile.board_id != 'antminer-s9-xc7010-v1.3':
@@ -96,7 +97,12 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
     else:
         output.mkdir(parents=True,exist_ok=False)
         package.mkdir()
-    if config or not reuse or resume:
+    if prebuilt is not None:
+        if config or resume or payload is not None:
+            raise ValueError('prebuilt packaging requires a finished, matching Buildroot tree')
+        brout=Path(prebuilt).resolve()
+        source=brout/'target';cfg=brout/'.config'
+    elif config or not reuse or resume:
         brout=output/'buildroot'
         cmd=['make','-C',ROOT/'buildroot/upstream',f'O={brout}',f'BR2_EXTERNAL={ROOT/"buildroot/external"}']
         if not resume:
@@ -180,6 +186,10 @@ mount -t tmpfs -o size=16m,nosuid,nodev tmpfs /var/cache || true
         (tree/'etc/fstab').parent.mkdir(parents=True,exist_ok=True)
     # Copy previously built, libc-only MTD utilities. Fresh builds use their own outputs.
     for name in ['nanddump','nandwrite','flash_erase','ubiformat','ubiattach','ubidetach','mtdinfo','ubinfo','ubiupdatevol']:
+        if prebuilt is not None:
+            if not (tree/'usr/sbin'/name).is_file():
+                raise ValueError('missing prebuilt MTD utility '+name)
+            continue
         src=brout/'build/mtd-2.3.1'/name
         if not src.is_file():raise ValueError('enable required MTD maintenance utilities in Buildroot: '+name)
         if not src.is_file():raise ValueError('missing built MTD utility '+name)
@@ -219,11 +229,17 @@ mount -t tmpfs -o size=16m,nosuid,nodev tmpfs /var/cache || true
         slot=install['slots']['boot-script']
         if slot.get('preserve_existing'):shutil.copyfile(ROOT/slot['artifact_source'],package/'boot.scr')
         else:run('mkimage','-A','arm','-T','script','-C','none','-n','ZynqFlash NAND boot','-d',script,package/'boot.scr')
-    boot_image=ROOT/b['boot_image_cache']
+    boot_image=Path(boot_reference) if boot_reference is not None else ROOT/b['boot_image_cache']
     if not boot_image.is_file():raise ValueError('missing reference BootGen image; provide validated board artifact cache')
     shutil.copyfile(boot_image,package/'boot-image.bin')
     h=brout/'host/sbin'
     if not (h/'mkfs.ubifs').is_file():h=ROOT/'build/stage2/ram-output/host/sbin'
+    if prebuilt is not None and not (h/'mkfs.ubifs').is_file():
+        mkfs = shutil.which('mkfs.ubifs')
+        ubinize = shutil.which('ubinize')
+        if not mkfs or not ubinize or Path(mkfs).parent != Path(ubinize).parent:
+            raise ValueError('prebuilt packaging requires mkfs.ubifs and ubinize in one tool directory')
+        h = Path(mkfs).parent
     g=profile.nand['ubi_geometry_observed'];nand=profile.nand['geometry']
     preliminary=make_layout(profile,data_size,0)
     run(h/'mkfs.ubifs','-U','-r',tree,'-m',g['min_io_bytes'],'-e',g['leb_bytes'],'-c',preliminary['usable_volume_lebs'],'-x','zlib','-o',package/'rootfs.ubifs')

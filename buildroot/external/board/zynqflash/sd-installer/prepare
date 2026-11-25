@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+case "$1" in start) ;; *) exit 0 ;; esac
+test "$(devmem 0xf800025c 32)" = 0x00000005
+mkdir -p /media/installer
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+	[ ! -b /dev/mmcblk0p2 ] || break
+	sleep 1
+done
+mount -t ext4 -o nosuid,nodev,noexec /dev/mmcblk0p2 /media/installer
+test -r /media/installer/images/catalog.json
+printf '%s\n' ZYNQFLASH_RAM_READY >/run/zynqflash-state

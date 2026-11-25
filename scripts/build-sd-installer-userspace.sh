@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+kind=${1:?select installer, minimal or developer}
+output="$PWD/build/sd-userspace/$kind"
+mkdir -p "$output"
+args=(-C buildroot/upstream "O=$output" "BR2_EXTERNAL=$PWD/buildroot/external")
+make "${args[@]}" antminer_s9_xc7010_v1_3_linux_defconfig
+option() { printf '%s=y\n' "$@" >>"$output/.config"; }
+option BR2_PACKAGE_MTD_UBIUPDATEVOL
+case "$kind" in
+    installer)
+        sed -i '/^BR2_ROOTFS_OVERLAY=/d; /^BR2_ROOTFS_POST_FAKEROOT_SCRIPT=/d; /^BR2_PACKAGE_DROPBEAR=/d' "$output/.config"
+        option BR2_PACKAGE_PYTHON3 BR2_PACKAGE_DTC
+        ;;
+    developer)
+        option BR2_PACKAGE_GDB BR2_PACKAGE_GDB_SERVER BR2_PACKAGE_STRACE BR2_PACKAGE_TCPDUMP
+        option BR2_PACKAGE_I2C_TOOLS BR2_PACKAGE_LIBGPIOD BR2_PACKAGE_LIBGPIOD_TOOLS
+        option BR2_PACKAGE_MAKE BR2_PACKAGE_FILE
+        ;;
+    minimal) ;;
+    *) printf 'Unknown userspace: %s\n' "$kind" >&2; exit 2 ;;
+esac
+make "${args[@]}" olddefconfig
+make "${args[@]}" -j"${JOBS:-$(nproc)}"
+for executable in nanddump nandwrite flash_erase ubiattach ubidetach ubiformat ubinfo ubiupdatevol; do
+    test -x "$output/target/usr/sbin/$executable"
+done
+case "$kind" in
+    installer) test -x "$output/target/usr/bin/python3"; test -x "$output/target/usr/bin/fdtget" ;;
+    developer)
+        for executable in /usr/bin/gdbserver /usr/bin/strace /usr/bin/make /usr/bin/gpioinfo /usr/bin/file /usr/sbin/tcpdump /usr/sbin/i2cdetect; do
+            test -x "$output/target$executable"
+        done
+        ;;
+esac
+tar -C "$output" -czf "$output/userspace-$kind.tar.gz" .config target

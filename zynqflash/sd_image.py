@@ -1,0 +1,136 @@
+"""Prepare a V1.3 offline SD installer from source-build and licensed inputs."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+from . import builder, firmware
+from .engines.nand import check_images
+from .initramfs import create
+from .legacy_fit import compatible_fit
+from .manifest import sha256_file
+from .profile import BoardProfile
+from .sd_installer import BOARD, load_catalog
+from .storage import apply_profile_partitions
+
+SD_BOOT_SHA256 = "7b07d3b6cad1e5644debfcad2142e97dfd94fbb3560e32add1c9d4979dbaeb75"
+OPTIONS = (
+    ("sdr", "Linux + SDR", "Stage 17 hardware WebSDR", "sdr"),
+    ("minimal", "Minimal Linux", "Buildroot with network, SSH and UART", "linux"),
+    ("developer", "Linux + Developer", "Linux with GDB server, strace, tcpdump, make and peripheral diagnostics", "linux"),
+)
+
+
+def run(*command):
+    subprocess.run([str(item) for item in command], check=True)
+
+
+def prepare(installer, minimal, developer, kernel, dtb, inputs, destination):
+    profile = BoardProfile.load(Path(__file__).with_name("data") / (BOARD + ".json"))
+    inputs, destination = Path(inputs), Path(destination)
+    sd_boot = inputs / "BOOT.BIN"
+    if sha256_file(sd_boot) != SD_BOOT_SHA256:
+        raise ValueError("BOOT.BIN differs from the known V1.3 SD boot chain")
+    boot, images = destination / "boot", destination / "data/images"
+    boot.mkdir(parents=True)
+    images.mkdir(parents=True)
+    shutil.copyfile(sd_boot, boot / "BOOT.BIN")
+    with tempfile.TemporaryDirectory(dir=destination) as temporary:
+        scratch = Path(temporary)
+        sdr = firmware.unpack(inputs / "stage17-sdr.pkg", scratch / "sdr")
+        verify = firmware.verify(sdr, profile)
+        check_images(profile, sdr, verify)
+        if verify["variant"] != "sdr" or "rf_working_commit" not in verify["provenance"]:
+            raise ValueError("SD catalog requires the saved and verified Stage 17 SDR package")
+        reference = sdr / "boot-image.bin"
+        boot_reference = {"size": reference.stat().st_size, "sha256": sha256_file(reference)}
+
+        # The builder normally gets the pinned kernel assets from the workspace.
+        # Use the supplied CI outputs in a private staging workspace here.
+        original_root = builder.ROOT
+        builder.ROOT = scratch
+        try:
+            for source, name in ((kernel, "kernel_cache"), (dtb, "dtb_cache")):
+                target = scratch / profile.data["builder"][name]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, target)
+            overlay = "buildroot/external/board/zynqflash/overlay"
+            shutil.copytree(original_root / overlay, scratch / overlay)
+            packages = {"sdr": inputs / "stage17-sdr.pkg"}
+            for kind, tree in (("minimal", minimal), ("developer", developer)):
+                packages[kind] = builder.build(profile, "linux", scratch / kind,
+                                               prebuilt=tree, boot_reference=reference)
+        finally:
+            builder.ROOT = original_root
+        rows = []
+        for key, name, description, variant in OPTIONS:
+            target = images / (key + ".pkg")
+            shutil.copyfile(packages[key], target)
+            rows.append({"id": key, "name": name, "description": description, "variant": variant,
+                         "file": target.name, "sha256": sha256_file(target), "size": target.stat().st_size})
+        catalog = {"format": "zynqflash-sd-catalog-v1", "board": BOARD,
+                   "boot_reference": boot_reference, "images": rows}
+        (images / "catalog.json").write_text(json.dumps(catalog, indent=2, sort_keys=True) + "\n")
+        load_catalog(images)
+
+        tree = scratch / "ram"
+        shutil.copytree(Path(installer) / "target", tree, symlinks=True)
+        source = Path(__file__).resolve().parent
+        app = tree / "usr/lib/zynqflash-installer/zynqflash"
+        shutil.copytree(source, app, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        assets = original_root / "buildroot/external/board/zynqflash/sd-installer"
+        for name, output in (("prepare", "etc/init.d/S20installer"),
+                             ("web", "etc/init.d/S90installer-web"), ("console", "usr/bin/zynqflash-console")):
+            shutil.copyfile(assets / name, tree / output)
+            (tree / output).chmod(0o755)
+        inittab = tree / "etc/inittab"
+        text = inittab.read_text()
+        text, replacements = re.subn(r"(?m)^ttyPS0::respawn:.*$", "ttyPS0::respawn:/usr/bin/zynqflash-console", text)
+        if replacements != 1:
+            raise ValueError("Expected one Buildroot UART getty entry")
+        inittab.write_text(text)
+        (tree / "etc/network/interfaces").write_text("auto lo\niface lo inet loopback\nauto eth0\niface eth0 inet dhcp\n")
+        ramdisk = scratch / "installer.cpio.gz"
+        create(tree, ramdisk, {"init": ("file", 0o755, (assets / "init").read_bytes())})
+        installer_dtb = scratch / "installer.dtb"
+        shutil.copyfile(dtb, installer_dtb)
+        apply_profile_partitions(profile, installer_dtb)
+        run("fdtput", "-t", "s", installer_dtb, "/chosen", "bootargs",
+            "console=ttyPS0,115200 root=/dev/ram0 rdinit=/init")
+        its = scratch / "installer.its"
+        def image(name, path, kind, attributes=""):
+            return (f'{name} {{ data=/incbin/("{Path(path).resolve()}"); type="{kind}"; arch="arm"; '
+                    f'compression="none"; {attributes} hash {{ algo="sha256"; }}; }};')
+        its.write_text('/dts-v1/; / { description="ZynqFlash Installer"; #address-cells=<1>; images {'
+                       + image("kernel", kernel, "kernel", 'os="linux"; load=<0x00200000>; entry=<0x00200000>;')
+                       + image("fdt", installer_dtb, "flat_dt")
+                       + image("ramdisk", ramdisk, "ramdisk", 'os="linux";')
+                       + '}; configurations { default="installer"; installer { kernel="kernel"; '
+                         'fdt="fdt"; ramdisk="ramdisk"; }; }; };\n')
+        fit = scratch / "installer.itb"
+        run("mkimage", "-f", its, fit)
+        (boot / "installer.itb").write_bytes(compatible_fit(fit.read_bytes()))
+        command = scratch / "boot.cmd"
+        command.write_text("if fatload mmc 0:1 0x08000000 installer.itb; then\n"
+                           "  if iminfo 0x08000000; then bootm 0x08000000; fi\n"
+                           "fi\necho ZynqFlash installer boot failed\n")
+        run("mkimage", "-A", "arm", "-T", "script", "-C", "none", "-n", "ZynqFlash SD installer",
+            "-d", command, boot / "boot.scr")
+        run("dumpimage", "-l", boot / "installer.itb")
+
+
+def main():
+    command = argparse.ArgumentParser()
+    for name in ("installer", "minimal", "developer", "kernel", "dtb", "inputs", "destination"):
+        command.add_argument(name, type=Path)
+    prepare(**vars(command.parse_args()))
+
+
+if __name__ == "__main__":
+    main()

@@ -71,7 +71,8 @@ def write_slot(ssh,mtd,offset,image,remote):
     result=ssh.run(f'set -e; nanddump -q --bb=skipbad -s {offset} -l {size} /dev/{mtd["device"]} | head -c {size} | sha256sum',timeout=180)
     if result.split()[0]!=sha256_file(Path(image)):raise FlashError('slot readback hash mismatch')
 
-def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_tool=None,data_snapshot=None):
+def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_tool=None,data_snapshot=None,
+          allow_reformat=True,inherit_access=True):
     log=log or Path('logs/stage14-flash.jsonl');data=firmware.verify(directory,profile);check_images(profile,directory,data)
     info=inspect(ssh);measured=qualify(profile,info)
     boot=Path(directory)/'boot-image.bin';m=measured['boot-area'];size=boot.stat().st_size
@@ -124,6 +125,7 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
     storage=data.get('storage_layout') or {}
     data_volume=storage.get('data_volume')
     journal(log,'backup_verified',path=str(backup_dir))
+    write_started=False
     try:
         # Attach first and update only rootfs whenever volume geometry matches.
         # The data volume is never supplied to ubiupdatevol.
@@ -153,7 +155,17 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
                  ((wanted_data_bytes is not None and old_data_bytes==wanted_data_bytes) or
                   (wanted_data_bytes is None and old_data_bytes is not None) or
                   (wanted_data_bytes is None and old_data_bytes is None)))
+        if not inplace and not allow_reformat:
+            ssh.run(f'ubidetach /dev/ubi_ctrl -m {device_index}',mutate=True,check=False)
+            raise FlashError('root/data volumes do not fit an in-place update; explicit reinitialization required')
+        if not inherit_access and inplace and old_data_bytes is not None:
+            data_source=ssh.run('set -e; mkdir -p /mnt/zynqflash-data; '
+                'mount -t ubifs -o ro ubi0:data /mnt/zynqflash-data; '
+                'trap "umount /mnt/zynqflash-data" EXIT; cd /mnt/zynqflash-data; '
+                'find . -type f ! -name .zynqflash-data-v1 -exec sha256sum {} \\; | sort; cd /',
+                timeout=120,mutate=True)
         if inplace:
+            write_started=True
             ssh.run('ubiupdatevol /dev/ubi0_0 /run/zynqflash/rootfs.ubifs',timeout=600,mutate=True)
             if old_data_bytes is not None:
                 checked=ssh.run('mkdir -p /mnt/zynqflash-data; mount -t ubifs ubi0:data /mnt/zynqflash-data; cd /mnt/zynqflash-data && find . -type f ! -name .zynqflash-data-v1 -exec sha256sum {} \\; | sort',timeout=120,mutate=True)
@@ -173,6 +185,7 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
                 used=ssh.run('if [ -d /data ]; then du -sk /data | cut -f1; else echo 0; fi',timeout=30).strip()
                 if int(used or 0)*1024 > data_volume['volume_bytes']*9//10:
                     raise FlashError('existing /data exceeds safe capacity of requested size')
+            write_started=True
             ssh.run(f'ubiformat /dev/{root["device"]} -y -q -s {root["writesize"]} -O {profile.nand["ubi_geometry_observed"]["vid_header_offset"]} -f /run/zynqflash/rootfs.ubi',timeout=600,mutate=True)
             journal(log,'root_ubi_recreated',data_migration=bool(data_volume),old_data_volume_bytes=old_data_bytes)
             ssh.run(f'ubiattach /dev/ubi_ctrl -m {device_index} -O {profile.nand["ubi_geometry_observed"]["vid_header_offset"]}',timeout=120,mutate=True)
@@ -213,6 +226,8 @@ sync
 mkdir -p /mnt/zynqflash-root
 mount -t ubifs ubi0:rootfs /mnt/zynqflash-root
 r=/mnt/zynqflash-root
+'''
+        if inherit_access:script+='''
 mkdir -p "$r/etc/dropbear" "$r/root/.ssh" "$r/etc/zynqflash"
 cp -a /etc/dropbear/. "$r/etc/dropbear/"
 cp -a /root/.ssh/. "$r/root/.ssh/"
@@ -220,7 +235,7 @@ chmod 700 "$r/root/.ssh"
 [ ! -f "$r/root/.ssh/authorized_keys" ] || chmod 600 "$r/root/.ssh/authorized_keys"
 cp /etc/network/interfaces "$r/etc/network/interfaces"
 '''
-        if data['variant']=='sdr' and not data_volume:script+='''
+        if inherit_access and data['variant']=='sdr' and not data_volume:script+='''
 if [ -d /etc/websdr ]; then cp -a /etc/websdr/. "$r/etc/websdr/"; fi
 '''
         if data_volume:script+='''
@@ -245,6 +260,9 @@ ubidetach /dev/ubi_ctrl -d 0
         return {**plan,'backup':str(backup_dir),'verified':True}
     except Exception as exc:
         journal(log,'flash_failed',error=str(exc),recovery_backup=str(backup_dir))
+        if not write_started:
+            ssh.run('ubidetach /dev/ubi_ctrl -d 0 2>/dev/null || true',mutate=True,check=False)
+            raise
         # Keep RAM SSH alive. Recovery uses checked ECC-aware slices, not raw OOB replay.
         try:
             restore(ssh,profile,backup_dir,log=log,audit_tool=audit_tool)
