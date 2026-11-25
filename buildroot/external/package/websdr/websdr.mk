@@ -9,7 +9,7 @@ WEBSDR_GIT_SUBMODULES = YES
 WEBSDR_LICENSE = GPL-2.0+ MIT BSD-2-Clause BSD-3-Clause
 WEBSDR_LICENSE_FILES = _LICENSE _COPYRIGHT
 WEBSDR_DEPENDENCIES = host-pkgconf fftw-single zlib fdk-aac gpsd \
-	libunwind sqlite libcurl libconfig libgpiod libxcrypt
+	sqlite libcurl libconfig libgpiod libxcrypt
 WEBSDR_CONF_OPTS = \
 	-DZYNQ=ON \
 	-DENABLE_HDFL=OFF \
