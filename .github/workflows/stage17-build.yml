@@ -1,0 +1,43 @@
+name: Stage 17 SDR build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arm-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential cpio device-tree-compiler flex libelf-dev libncurses-dev libssl-dev rsync u-boot-tools unzip
+      - name: Prepare pinned sources and toolchain
+        run: bash scripts/prepare-stage14-sources.sh
+      - name: Compile kernel and SDRDMA
+        run: |
+          JOBS="$(nproc)" bash scripts/build-stage14-kernel.sh
+          sh tools/build_sdrdma_safe.sh build/stage13/partitioned-kernel/out build/stage17-ci/module
+      - name: Compile Buildroot WebSDR
+        run: |
+          output="$PWD/build/stage17-ci/buildroot"
+          make -C buildroot/upstream O="$output" BR2_EXTERNAL="$PWD/buildroot/external" antminer_s9_xc7010_v1_3_sdr_defconfig
+          make -C buildroot/upstream O="$output" BR2_EXTERNAL="$PWD/buildroot/external" -j"$(nproc)"
+      - name: Collect source-built artifacts
+        run: |
+          output=build/stage17-ci/artifacts
+          mkdir -p "$output"
+          cp build/stage13/partitioned-kernel/zImage "$output/"
+          cp build/stage13/nand-install/nand-system.dtb "$output/"
+          cp build/stage17-ci/module/{sdrdma_safe.ko,kernelrelease} "$output/"
+          cp build/stage17-ci/buildroot/target/usr/bin/websdr.bin "$output/"
+          cp build/stage17-ci/buildroot/.config "$output/buildroot.config"
+          (cd "$output"; sha256sum * > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v13-sdr-source-build
+          path: build/stage17-ci/artifacts
+          if-no-files-found: error
