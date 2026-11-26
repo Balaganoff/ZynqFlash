@@ -26,6 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y bc bison build-essential cpio flex rsync unzip
+      - if: matrix.kind == 'installer'
+        run: sudo apt-get install -y qemu-user
       - run: bash scripts/prepare-stage14-sources.sh --userspace-only
       - run: bash scripts/build-sd-installer-userspace.sh "${{ matrix.kind }}"
       - uses: actions/upload-artifact@v4
