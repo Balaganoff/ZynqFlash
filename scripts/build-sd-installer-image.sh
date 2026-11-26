@@ -25,7 +25,8 @@ done
 mdir -i "$scratch/fat.img" ::
 truncate -s 1792M "$scratch/data.img"
 E2FSPROGS_FAKE_TIME="$SOURCE_DATE_EPOCH" mke2fs -q -t ext4 -F -L ZFINSTALLER \
-    -U 5a463130-0000-4000-8000-000000000002 -O '^orphan_file' \
+    -U 5a463130-0000-4000-8000-000000000002 \
+    -O none,has_journal,extent,filetype,dir_index,metadata_csum,extra_isize \
     -E 'lazy_itable_init=0,lazy_journal_init=0,hash_seed=5a463130-0000-4000-8000-000000000002' \
     -d "$scratch/stage/data" "$scratch/data.img"
 e2fsck -fn "$scratch/data.img"
