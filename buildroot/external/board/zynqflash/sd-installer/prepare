@@ -8,5 +8,8 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do
 	sleep 1
 done
 mount -t ext4 -o nosuid,nodev,noexec /dev/mmcblk0p2 /media/installer
-test -r /media/installer/images/catalog.json
+if [ ! -r /media/installer/images/catalog.json ]; then
+	set -- /media/installer/images/antminer-s9-xc7010-v1.*/catalog.json
+	test -r "$1"
+fi
 printf '%s\n' ZYNQFLASH_RAM_READY >/run/zynqflash-state

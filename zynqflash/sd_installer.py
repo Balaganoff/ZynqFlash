@@ -6,7 +6,6 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import partial
 import fcntl
-import hmac
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -15,8 +14,10 @@ import re
 import secrets
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import threading
+from time import monotonic_ns
 from urllib.parse import parse_qs
 
 from . import backup, firmware
@@ -26,6 +27,7 @@ from .manifest import sha256_file
 from .profile import BoardProfile
 
 BOARD = "antminer-s9-xc7010-v1.3"
+SUPPORTED_BOARDS = ("antminer-s9-xc7010-v1.2", BOARD)
 MEDIA = Path("/media/installer")
 RUNTIME = Path("/run/zynqflash")
 IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
@@ -34,13 +36,16 @@ CONFIRMATIONS = {
     "install": "INSTALL",
     "reinitialize": "ERASE DATA",
     "restore": "RESTORE NAND",
+    "delete": "DELETE BACKUP",
+    "delete-all": "DELETE ALL BACKUPS",
 }
+FLASH_ACTIONS = {"install", "reinitialize", "restore"}
 
 
-def load_catalog(directory):
+def load_catalog(directory, board=BOARD):
     directory = Path(directory)
     catalog = json.loads((directory / "catalog.json").read_text())
-    if catalog.get("format") != "zynqflash-sd-catalog-v1" or catalog.get("board") != BOARD:
+    if catalog.get("format") != "zynqflash-sd-catalog-v1" or catalog.get("board") != board:
         raise ValueError("Installer catalog format or board does not match")
     boot = catalog.get("boot_reference")
     if not isinstance(boot, dict) or not SHA256.fullmatch(boot.get("sha256", "")):
@@ -128,21 +133,65 @@ class Installer:
     def __init__(self, media=MEDIA, board=None):
         self.media = Path(media)
         self.board = board if board is not None else LocalBoard()
-        self.profile = BoardProfile.load(Path(__file__).with_name("data") / (BOARD + ".json"))
+        self.profile = self.detect_profile(inspect(self.board))
         self.catalog_dir = self.media / "images"
-        self.boot, self.images = load_catalog(self.catalog_dir)
+        profile_catalog = self.catalog_dir / self.profile.board_id
+        if profile_catalog.is_dir():
+            self.catalog_dir = profile_catalog
+        self.boot, self.images = load_catalog(self.catalog_dir, self.profile.board_id)
         self.scratch = self.media / "work"
         self.records = self.media / "transactions"
         for folder in (self.scratch, self.records):
             folder.mkdir(mode=0o700, exist_ok=True)
-    @property
-    def token(self):
-        path = Path("/run/zynqflash-web-code")
-        return path.read_text().strip() if path.is_file() else ""
+        self.form_lock = threading.Lock()
+        self.form_revision = str(monotonic_ns())
+
+    @staticmethod
+    def detect_profile(info):
+        candidates = []
+        reasons = []
+        for board_id in SUPPORTED_BOARDS:
+            profile = BoardProfile.load(Path(__file__).with_name("data") / (board_id + ".json"))
+            try:
+                qualify(profile, info.copy())
+            except ValueError as exc:
+                reasons.append(f"{board_id}: {exc}")
+            else:
+                candidates.append(profile)
+        if len(candidates) != 1:
+            raise ValueError("Cannot uniquely identify the board. " + "; ".join(reasons))
+        return candidates[0]
 
     def backups(self):
         return sorted((p.name for p in self.records.iterdir()
-                       if IDENTIFIER.fullmatch(p.name) and (p / "nand-backup/backup-manifest.json").is_file()), reverse=True)
+                       if IDENTIFIER.fullmatch(p.name) and not p.is_symlink()
+                       and (p / "nand-backup/backup-manifest.json").is_file()), reverse=True)
+
+    def backup_label(self, key):
+        directory = self.records / key / "nand-backup"
+        manifest = json.loads((directory / "backup-manifest.json").read_text())
+        date = datetime.fromisoformat(manifest["created_utc"])
+        created = date.strftime("%Y-%m-%d %H:%M UTC") if date.year >= 2020 else "Date unavailable"
+        size = sum(path.stat().st_size for path in directory.iterdir() if path.is_file())
+        return f"{created} · {manifest['board_profile']} · {size // 1024**2} MiB"
+
+    @contextmanager
+    def operation_lock(self):
+        with (self.scratch / "operation.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise ValueError("Another installer operation is running") from exc
+            yield
+
+    def download_backup(self, selection, destination):
+        with self.operation_lock():
+            if selection not in self.backups():
+                raise ValueError("Select an existing NAND backup")
+            saved = self.records / selection / "nand-backup"
+            backup.verify(saved)
+            with tarfile.open(fileobj=destination(), mode="w|") as archive:
+                archive.add(saved, arcname=selection)
 
     def check_board(self):
         self.board.guard_write()
@@ -156,20 +205,27 @@ class Installer:
             f"nanddump -q --bb=skipbad -s 0 -l {size} /dev/{device} "
             f"| head -c {size} | sha256sum", timeout=120)
         if output.split()[0] != self.boot["sha256"]:
-            raise ValueError("Installed FSBL/FPGA/U-Boot differs from the verified V1.3 reference")
+            raise ValueError("Installed FSBL/FPGA/U-Boot differs from the package reference")
 
     def perform(self, action, selection="", confirmation=""):
         if action not in {"verify", "backup", *CONFIRMATIONS}:
             raise ValueError("Unknown operation")
         if action in CONFIRMATIONS and confirmation != CONFIRMATIONS[action]:
             raise ValueError("Confirmation phrase does not match")
-        with (self.scratch / "operation.lock").open("a") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise ValueError("Another installer operation is running") from exc
+        with self.operation_lock():
+            if action in {"delete", "delete-all"}:
+                selections = self.backups()
+                if action == "delete":
+                    if selection not in selections:
+                        raise ValueError("Select an existing NAND backup")
+                    selections = [selection]
+                for item in selections:
+                    shutil.rmtree(self.records / item / "nand-backup")
+                return f"Deleted {len(selections)} backup(s)."
             self.check_board()
-            key = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3)
+            now = datetime.now(timezone.utc)
+            date = now.strftime("%Y%m%d-%H%M%S") if now.year >= 2020 else "date-unknown"
+            key = date + "-" + secrets.token_hex(5)
             state = self.records / key
             state.mkdir(mode=0o700)
             log = state / "transaction.jsonl"
@@ -177,14 +233,15 @@ class Installer:
             journal(log, "operation_started", action=action)
             auditor = Path(__file__).with_name("resources") / "mtd-badblock-map.armv7"
             try:
-                if action in CONFIRMATIONS:
+                if action in FLASH_ACTIONS | {"backup"}:
                     geometry = self.profile.nand["geometry"]
                     backup_size = geometry["size_bytes"] // geometry["page_data_bytes"] * (
                         geometry["page_data_bytes"] + geometry["oob_bytes"])
                     root_name = self.profile.nand["installation"]["root_partition"]
                     recovery_size = self.profile.nand["partitions"][root_name]["size_bytes"] + 16 * 1024**2
                     free_bytes = shutil.disk_usage(self.scratch).free
-                    if free_bytes < recovery_size + (0 if action == "restore" else backup_size):
+                    required = (0 if action == "backup" else recovery_size) + (0 if action == "restore" else backup_size)
+                    if free_bytes < required:
                         raise ValueError("Insufficient SD space for the operation and its recovery staging")
                 if action == "backup":
                     saved = backup.acquire(self.board, self.profile, state / "nand-backup", audit_tool=auditor)
@@ -239,29 +296,42 @@ class Installer:
 
 
 def uart(installer):
+    operations = ("install", "backup", "restore", "verify", "progress", "reinitialize", "delete", "delete-all", "shell")
     while True:
-        print(f"\nZynqFlash Installer 1.0 | Web pairing code: {installer.token or 'waiting for entropy'}\n")
-        for key, row in installer.images.items():
-            print(f"{key}: {row['name']} — {row['description']}")
-        print("verify / install / reinitialize / backup / restore / progress / web / shell")
+        print(f"\nZynqFlash Installer 1.0 | {installer.profile.board_id}")
+        print("Web: http://zynqflash-installer.local/ or the IPv4 address below")
+        print(installer.board.run("ip -4 -o addr show dev eth0", check=False).strip())
+        for number, label in enumerate(("Install firmware", "Back up NAND", "Restore NAND",
+                                        "Verify firmware", "Operation status",
+                                        "Install and reinitialize NAND data", "Delete a backup",
+                                        "Delete all backups", "Maintenance console"), 1):
+            print(f"{number}. {label}")
         try:
-            action = input("> ").strip()
+            choice = input("> ").strip()
+            if choice not in "123456789" or len(choice) != 1:
+                continue
+            action = operations[int(choice) - 1]
             if action == "shell":
                 subprocess.run(["/bin/sh", "-l"])
                 continue
             if action == "progress":
                 print(installer.progress())
                 continue
-            if action == "web":
-                print(installer.board.run("ip -4 addr show dev eth0", check=False))
-                print("Web UI port 8080")
-                continue
-            if action not in {"verify", "backup", *CONFIRMATIONS}:
-                print("Select a listed operation.")
-                continue
-            if action == "restore":
-                print("Available backups:", ", ".join(installer.backups()) or "none")
-            selection = input("Image or backup ID: ").strip() if action != "backup" else ""
+            selection = ""
+            if action not in {"backup", "delete-all"}:
+                choices = ([(key, installer.backup_label(key)) for key in installer.backups()]
+                           if action in {"restore", "delete"} else
+                           [(key, row["name"]) for key, row in installer.images.items()])
+                if not choices:
+                    print("No backups available.")
+                    continue
+                for number, (_, label) in enumerate(choices, 1):
+                    print(f"{number}. {label}")
+                choice = input("Select an entry (Enter cancels): ").strip()
+                if not choice.isdecimal() or not 1 <= int(choice) <= len(choices):
+                    continue
+                selection, label = choices[int(choice) - 1]
+                print(f"Selected: {label}")
             phrase = CONFIRMATIONS.get(action)
             confirmation = ""
             if phrase:
@@ -295,20 +365,49 @@ class WebHandler(BaseHTTPRequestHandler):
         self.installer = installer
         super().__init__(*args, **kwargs)
 
+    def log_message(self, *args):
+        pass
+
     def page(self, body, code=200):
-        response = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-                    '<title>ZynqFlash Installer</title><h1>ZynqFlash Installer 1.0</h1>' + body).encode()
+        response = ('''<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZynqFlash Installer</title>
+<style>
+body{margin:0;background:#eef2f6;color:#132638;font:1rem/1.6 system-ui}
+main{max-width:56rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
+section,form{background:white;border:1px solid #d5dfe8;border-radius:1rem;padding:1rem 1.25rem;margin-block:1rem}
+h1,h2{line-height:1.2}h1{font-size:clamp(1.7rem,5vw,2.6rem)}
+button,select,input{font:inherit;padding:.4rem .65rem;border:1px solid #748697;border-radius:.4rem;max-width:100%}
+button{background:#174e69;color:white;cursor:pointer}a{color:#135275}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}
+</style>
+<main><h1>ZynqFlash Installer 1.0</h1>''' + body + "</main>").encode()
         self.send_response(code)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(response)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'none'; form-action 'self'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(response)
 
     def do_GET(self):
         if self.path == "/progress":
             self.page('<a href="/">Menu</a><pre>' + escape(self.installer.progress()) + "</pre>")
+            return
+        if self.path.startswith("/backup/"):
+            key = self.path.removeprefix("/backup/")
+            def destination():
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-tar")
+                self.send_header("Content-Disposition", f'attachment; filename="zynqflash-{key}.tar"')
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return self.wfile
+            try:
+                self.installer.download_backup(key, destination)
+            except (ValueError, OSError) as exc:
+                if not isinstance(exc, (BrokenPipeError, ConnectionResetError)):
+                    self.page("<p>" + escape(str(exc)) + "</p>", 409)
             return
         if self.path != "/":
             self.send_error(404)
@@ -317,17 +416,33 @@ class WebHandler(BaseHTTPRequestHandler):
         rows = "".join(f"<li>{escape(row['name'])} — {escape(row['description'])} ({row['size'] // 1024**2} MiB)</li>"
                        for row in installer.images.values())
         choices = "".join(f'<option value="{key}">{escape(row["name"])}</option>' for key, row in installer.images.items())
-        choices += "".join(f'<option value="{key}">Backup {key}</option>' for key in installer.backups())
-        self.page(f"""<ul>{rows}</ul><p><a href="/progress">Installation progress</a></p>
+        choices += "".join(f'<option value="{key}">{escape(installer.backup_label(key))}</option>'
+                           for key in installer.backups())
+        downloads = "".join(f'<li>{escape(installer.backup_label(key))} '
+                            f'<a href="/backup/{key}">Download</a></li>' for key in installer.backups())
+        space = shutil.disk_usage(installer.media).free // 1024**2
+        targets = [installer.profile.nand["installation"]["root_partition"]]
+        targets.extend(slot["partition"] for slot in installer.profile.nand["installation"]["slots"].values()
+                       if not slot.get("preserve_existing"))
+        address = escape(installer.board.run("ip -4 -o addr show dev eth0", check=False).strip())
+        self.page(f"""<section><h2>Device status</h2><p>{escape(installer.profile.board_id)}</p>
+<p>IPv4: {address or "Waiting for a DHCP address"}</p><p>SD free space: {space} MiB</p></section>
+<section><h2>Firmware</h2><ul>{rows}</ul></section>
+<section><h2>Backups</h2><ul>{downloads or "<li>No backups yet</li>"}</ul></section>
+<section><h2>Operation status</h2><pre>{escape(installer.progress())}</pre>
+<p><a href="/">Refresh status</a></p></section>
+<p>NAND installation writes {escape(", ".join(dict.fromkeys(targets)))}.</p>
 <p>Keep power and SD connected until readback completes.</p>
 <form action="/operation" method="post">
 <p><label>Image or backup <select name="selection">{choices}</select></label></p>
 <p><label>Operation <select name="action"><option>verify</option><option>install</option>
-<option>backup</option><option>restore</option><option>reinitialize</option></select></label></p>
-<p><label>Pairing code from UART <input type="password" name="code" required></label></p>
+<option>backup</option><option>restore</option><option>reinitialize</option>
+<option value="delete">Delete selected backup</option><option value="delete-all">Delete all backups</option></select></label></p>
+<input type="hidden" name="revision" value="{installer.form_revision}">
 <p><label>Confirmation <input name="confirmation"></label></p>
 <p>For installation type INSTALL. To allow reinitialization and erase user data type ERASE DATA.
-Restoring a backup may overwrite current user data. Type RESTORE NAND to proceed.</p>
+Restoring a backup may overwrite current user data. Type RESTORE NAND to proceed.
+Type DELETE BACKUP or DELETE ALL BACKUPS to confirm backup removal.</p>
 <button>Run operation</button></form><p>Maintenance shell is available on UART.</p>""")
 
     def do_POST(self):
@@ -340,13 +455,23 @@ Restoring a backup may overwrite current user data. Type RESTORE NAND to proceed
                 raise ValueError("Invalid form data")
             self.connection.settimeout(5)
             form = parse_qs(self.rfile.read(length).decode(), keep_blank_values=True, max_num_fields=4)
-            if not self.installer.token or not hmac.compare_digest(
-                    form.get("code", [""])[0].encode(), self.installer.token.encode()):
+            host = self.headers.get("Host")
+            if (not host or self.headers.get("Origin") != f"http://{host}"
+                    or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
                 self.send_error(403)
                 return
+            if any(len(values) != 1 for values in form.values()):
+                raise ValueError("Invalid repeated form field")
+            with self.installer.form_lock:
+                if form.get("revision", [""])[0] != self.installer.form_revision:
+                    self.page('<a href="/">Refresh the menu before submitting another operation</a>', 409)
+                    return
+                self.installer.form_revision = str(monotonic_ns())
             args = [form.get(name, [""])[0] for name in ("action", "selection", "confirmation")]
             result = self.installer.perform(*args)
-            self.page('<a href="/">Menu</a><p>' + escape(result) + "</p>")
+            self.page('<a href="/">Menu</a><section><p>' + escape(result) + "</p>"
+                      + ("<p>Switch off power, remove the SD card, set the jumper to NAND and switch on.</p>"
+                         if args[0] in FLASH_ACTIONS else "") + "</section>")
         except Exception as exc:
             self.page('<a href="/">Menu</a><p>Error: ' + escape(str(exc)) + "</p>", 400)
 
@@ -361,7 +486,7 @@ def main():
         uart(installer)
     else:
         handler = partial(WebHandler, installer=installer)
-        ThreadingHTTPServer(("0.0.0.0", 8080), handler).serve_forever()
+        ThreadingHTTPServer(("0.0.0.0", 80), handler).serve_forever()
 
 
 if __name__ == "__main__":

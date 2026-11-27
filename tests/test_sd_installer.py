@@ -16,6 +16,13 @@ class CatalogTests(unittest.TestCase):
         self.media = Path(temp.name)
         self.catalog = self.media / "images/catalog.json"
         self.catalog.parent.mkdir()
+        detector = patch.object(sd_installer.Installer, "detect_profile", return_value=sd_installer.BoardProfile.load(
+            Path(sd_installer.__file__).with_name("data") / (sd_installer.BOARD + ".json")))
+        inventory = patch.object(sd_installer, "inspect", return_value={})
+        self.addCleanup(detector.stop)
+        self.addCleanup(inventory.stop)
+        detector.start()
+        inventory.start()
         self.catalog.write_text(json.dumps({
             "format": "zynqflash-sd-catalog-v1",
             "board": sd_installer.BOARD,
@@ -52,6 +59,29 @@ class CatalogTests(unittest.TestCase):
 
 
 class OfflineSafetyTests(unittest.TestCase):
+    def test_detect_profile_requires_matching_ram_and_nand(self):
+        for board_id in sd_installer.SUPPORTED_BOARDS:
+            with self.subTest(board=board_id):
+                profile = sd_installer.BoardProfile.load(
+                    Path(sd_installer.__file__).with_name("data") / (board_id + ".json"))
+                geometry = profile.nand["geometry"]
+                ecc = profile.nand["ecc"]
+                info = {
+                    "compatible": profile.data["identification"]["compatible"][0],
+                    "memtotal_kib": profile.data["memory"]["runtime_memtotal_kib_min"],
+                    "mtd": [
+                        {"name": name, "offset": part["offset_bytes"], "size": part["size_bytes"],
+                         "erasesize": geometry["eraseblock_bytes"], "writesize": geometry["page_data_bytes"],
+                         "oobsize": geometry["oob_bytes"], "ecc_strength": ecc["strength_bits"],
+                         "ecc_step_size": ecc["step_bytes"], "ecc_failures": 0}
+                        for name, part in profile.nand["partitions"].items() if name != "reserved-tail"
+                    ],
+                }
+                self.assertEqual(sd_installer.Installer.detect_profile(info).board_id, board_id)
+                info["memtotal_kib"] = 100000
+                with self.assertRaisesRegex(ValueError, "Cannot uniquely identify"):
+                    sd_installer.Installer.detect_profile(info)
+
     def test_refused_reformat_does_not_invoke_rollback(self):
         with tempfile.TemporaryDirectory() as path:
             package = Path(path)

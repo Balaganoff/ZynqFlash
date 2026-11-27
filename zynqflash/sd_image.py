@@ -43,11 +43,14 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination):
     shutil.copyfile(sd_boot, boot / "BOOT.BIN")
     with tempfile.TemporaryDirectory(dir=destination) as temporary:
         scratch = Path(temporary)
-        sdr = firmware.unpack(inputs / "stage17-sdr.pkg", scratch / "sdr")
+        sdr_input = inputs / "stage17-sdr-attenuator-v13.pkg"
+        sdr = firmware.unpack(sdr_input, scratch / "sdr")
         verify = firmware.verify(sdr, profile)
         check_images(profile, sdr, verify)
-        if verify["variant"] != "sdr" or verify["provenance"].get("rf_working_commit") != "2ce53a6":
-            raise ValueError("SD catalog requires the saved and verified Stage 17 SDR package")
+        provenance = verify["provenance"]
+        if (verify["variant"] != "sdr" or provenance.get("rf_working_commit") != "2ce53a6"
+                or provenance.get("attenuator_commit") != "fa42d91"):
+            raise ValueError("SD catalog requires Stage 17 RF with the v0911 attenuator update")
         reference = sdr / "boot-image.bin"
         boot_reference = {"size": reference.stat().st_size, "sha256": sha256_file(reference)}
 
@@ -62,7 +65,7 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination):
                 shutil.copyfile(source, target)
             overlay = "buildroot/external/board/zynqflash/overlay"
             shutil.copytree(original_root / overlay, scratch / overlay)
-            packages = {"sdr": inputs / "stage17-sdr.pkg"}
+            packages = {"sdr": sdr_input}
             for kind, tree in (("minimal", minimal), ("developer", developer)):
                 packages[kind] = builder.build(profile, "linux", scratch / kind,
                                                prebuilt=tree, boot_reference=reference)
@@ -96,6 +99,7 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination):
             raise ValueError("Expected one Buildroot UART getty entry")
         inittab.write_text(text)
         (tree / "etc/network/interfaces").write_text("auto lo\niface lo inet loopback\nauto eth0\niface eth0 inet dhcp\n")
+        (tree / "etc/hostname").write_text("zynqflash-installer\n")
         ramdisk = scratch / "installer.cpio.gz"
         create(tree, ramdisk, {"init": ("file", 0o755, (assets / "init").read_bytes())})
         installer_dtb = scratch / "installer.dtb"

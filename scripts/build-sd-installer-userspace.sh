@@ -7,11 +7,13 @@ mkdir -p "$output"
 args=(-C buildroot/upstream "O=$output" "BR2_EXTERNAL=$PWD/buildroot/external")
 make "${args[@]}" antminer_s9_xc7010_v1_3_linux_defconfig
 option() { printf '%s=y\n' "$@" >>"$output/.config"; }
-option BR2_PACKAGE_MTD_UBIUPDATEVOL
+option BR2_PACKAGE_MTD_UBIUPDATEVOL BR2_PACKAGE_NTP
 case "$kind" in
     installer)
         sed -i '/^BR2_ROOTFS_OVERLAY=/d; /^BR2_ROOTFS_POST_FAKEROOT_SCRIPT=/d; /^BR2_PACKAGE_DROPBEAR=/d' "$output/.config"
         option BR2_PACKAGE_PYTHON3 BR2_PACKAGE_PYTHON3_ZLIB BR2_PACKAGE_DTC BR2_PACKAGE_DTC_PROGRAMS
+        option BR2_PACKAGE_AVAHI BR2_PACKAGE_AVAHI_DAEMON
+        printf '%s\n' '# BR2_PACKAGE_AVAHI_AUTOIPD is not set' >>"$output/.config"
         ;;
     developer)
         option BR2_PACKAGE_GDB BR2_PACKAGE_GDB_SERVER BR2_PACKAGE_STRACE BR2_PACKAGE_TCPDUMP
@@ -21,11 +23,20 @@ case "$kind" in
     minimal) ;;
     *) printf 'Unknown userspace: %s\n' "$kind" >&2; exit 2 ;;
 esac
+if [[ "$kind" != installer ]]; then
+    option BR2_PACKAGE_LIBCURL BR2_PACKAGE_LIBCURL_CURL BR2_PACKAGE_HTOP BR2_PACKAGE_WGET
+fi
 make "${args[@]}" olddefconfig
 make "${args[@]}" -j"${JOBS:-$(nproc)}"
 for executable in nanddump nandwrite flash_erase ubiattach ubidetach ubiformat ubinfo ubiupdatevol; do
     test -x "$output/target/usr/sbin/$executable"
 done
+if [[ "$kind" != installer ]]; then
+    for executable in curl wget htop; do
+        test -x "$output/target/usr/bin/$executable"
+    done
+    test -x "$output/target/usr/sbin/dropbear"
+fi
 case "$kind" in
     installer)
         test -x "$output/target/usr/bin/python3"
