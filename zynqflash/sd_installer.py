@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
+from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timezone
 from functools import partial
 import fcntl
@@ -40,6 +42,21 @@ CONFIRMATIONS = {
     "delete-all": "DELETE ALL BACKUPS",
 }
 FLASH_ACTIONS = {"install", "reinitialize", "restore"}
+
+
+def v12_factory_profile(v12, fixed_slots):
+    """V1.2 factory U-Boot uses fixed kernel/DTB slots like the V1.3 chain."""
+    data = deepcopy(fixed_slots.data)
+    for field in ("board", "memory", "identification"):
+        data[field] = deepcopy(v12.data[field])
+    data["boot"]["memory_bytes"] = data["memory"]["ddr_bytes"]
+    data["boot"]["source_report"] = "V1.2 stock NAND UART and boot-area readback"
+    nand = data["storage"]["nand"]
+    nand.pop("legacy_partitions", None)
+    nand["installation"]["ubi_bad_peb_reserve_evidence"] = "Stock V1.2 UBI UART reported 40 PEB"
+    profile = replace(v12, data=data)
+    profile.validate()
+    return profile
 
 
 def load_catalog(directory, board=BOARD):
@@ -150,12 +167,13 @@ class Installer:
     def detect_profile(info):
         candidates = []
         reasons = []
-        for board_id in SUPPORTED_BOARDS:
-            profile = BoardProfile.load(Path(__file__).with_name("data") / (board_id + ".json"))
+        data = Path(__file__).with_name("data")
+        v12, v13 = (BoardProfile.load(data / (board_id + ".json")) for board_id in SUPPORTED_BOARDS)
+        for profile in (v12, v12_factory_profile(v12, v13), v13):
             try:
                 qualify(profile, info.copy())
             except ValueError as exc:
-                reasons.append(f"{board_id}: {exc}")
+                reasons.append(f"{profile.board_id} ({profile.data['boot']['kernel_format']}): {exc}")
             else:
                 candidates.append(profile)
         if len(candidates) != 1:

@@ -97,10 +97,11 @@ class CatalogTests(unittest.TestCase):
 
 class OfflineSafetyTests(unittest.TestCase):
     def test_detect_profile_requires_matching_ram_and_nand(self):
-        for board_id in sd_installer.SUPPORTED_BOARDS:
-            with self.subTest(board=board_id):
-                profile = sd_installer.BoardProfile.load(
-                    Path(sd_installer.__file__).with_name("data") / (board_id + ".json"))
+        v12, v13 = (sd_installer.BoardProfile.load(
+            Path(sd_installer.__file__).with_name("data") / (board_id + ".json"))
+            for board_id in sd_installer.SUPPORTED_BOARDS)
+        for profile in (v12, sd_installer.v12_factory_profile(v12, v13), v13):
+            with self.subTest(board=profile.board_id, boot=profile.data["boot"]["kernel_format"]):
                 geometry = profile.nand["geometry"]
                 ecc = profile.nand["ecc"]
                 info = {
@@ -114,7 +115,7 @@ class OfflineSafetyTests(unittest.TestCase):
                         for name, part in profile.nand["partitions"].items() if name != "reserved-tail"
                     ],
                 }
-                self.assertEqual(sd_installer.Installer.detect_profile(info).board_id, board_id)
+                self.assertEqual(sd_installer.Installer.detect_profile(info).data, profile.data)
                 info["memtotal_kib"] = 100000
                 with self.assertRaisesRegex(ValueError, "Cannot uniquely identify"):
                     sd_installer.Installer.detect_profile(info)
