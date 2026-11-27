@@ -100,6 +100,17 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination):
         inittab.write_text(text)
         (tree / "etc/network/interfaces").write_text("auto lo\niface lo inet loopback\nauto eth0\niface eth0 inet dhcp\n")
         (tree / "etc/hostname").write_text("zynqflash-installer\n")
+        if (tree / "usr/sbin/avahi-daemon").is_file():
+            # Buildroot adds package users in fakeroot. This initramfs is
+            # packed from target/ before that filesystem-specific step.
+            passwd, group = tree / "etc/passwd", tree / "etc/group"
+            for path, entry in ((passwd, "avahi:x:450:450:Avahi:/run/avahi-daemon:/bin/false"),
+                                (group, "avahi:x:450:")):
+                lines = path.read_text().splitlines()
+                if not any(line.startswith("avahi:") for line in lines):
+                    if any(line.split(":")[2] == "450" for line in lines if ":" in line):
+                        raise ValueError(f"Avahi account ID already allocated in {path.name}")
+                    path.write_text("\n".join([*lines, entry]) + "\n")
         ramdisk = scratch / "installer.cpio.gz"
         create(tree, ramdisk, {"init": ("file", 0o755, (assets / "init").read_bytes())})
         installer_dtb = scratch / "installer.dtb"

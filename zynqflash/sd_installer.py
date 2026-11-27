@@ -193,12 +193,14 @@ class Installer:
             with tarfile.open(fileobj=destination(), mode="w|") as archive:
                 archive.add(saved, arcname=selection)
 
-    def check_board(self):
+    def check_board(self, *, verify_boot=True):
         self.board.guard_write()
         info = require_ram(self.board)
         measured = qualify(self.profile, info)
         if info["partition_layout"] != "current":
             raise ValueError("Unsupported installer MTD layout")
+        if not verify_boot:
+            return
         device = measured["boot-area"]["device"]
         size = self.boot["size"]
         output = self.board.run(
@@ -222,7 +224,7 @@ class Installer:
                 for item in selections:
                     shutil.rmtree(self.records / item / "nand-backup")
                 return f"Deleted {len(selections)} backup(s)."
-            self.check_board()
+            self.check_board(verify_boot=action != "backup")
             now = datetime.now(timezone.utc)
             date = now.strftime("%Y%m%d-%H%M%S") if now.year >= 2020 else "date-unknown"
             key = date + "-" + secrets.token_hex(5)
@@ -246,7 +248,7 @@ class Installer:
                 if action == "backup":
                     saved = backup.acquire(self.board, self.profile, state / "nand-backup", audit_tool=auditor)
                     if not saved["whole_nand_covered"]:
-                        raise ValueError("Backup coverage incomplete")
+                        raise ValueError("Backup contains visible MTD partitions only. Whole NAND coverage was unavailable.")
                     journal(log, "backup_verified")
                     return f"Verified NAND backup {key}"
                 if action == "restore":
@@ -416,8 +418,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}
         rows = "".join(f"<li>{escape(row['name'])} — {escape(row['description'])} ({row['size'] // 1024**2} MiB)</li>"
                        for row in installer.images.values())
         choices = "".join(f'<option value="{key}">{escape(row["name"])}</option>' for key, row in installer.images.items())
-        choices += "".join(f'<option value="{key}">{escape(installer.backup_label(key))}</option>'
-                           for key in installer.backups())
+        copies = "".join(f'<option value="{key}">{escape(installer.backup_label(key))}</option>'
+                         for key in installer.backups())
         downloads = "".join(f'<li>{escape(installer.backup_label(key))} '
                             f'<a href="/backup/{key}">Download</a></li>' for key in installer.backups())
         space = shutil.disk_usage(installer.media).free // 1024**2
@@ -425,25 +427,39 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}
         targets.extend(slot["partition"] for slot in installer.profile.nand["installation"]["slots"].values()
                        if not slot.get("preserve_existing"))
         address = escape(installer.board.run("ip -4 -o addr show dev eth0", check=False).strip())
+        revision = f'<input type="hidden" name="revision" value="{installer.form_revision}">'
+        firmware_choice = f'<label>Firmware <select name="selection" required>{choices}</select></label>'
+        backup_choice = f'<label>Backup <select name="selection" required>{copies}</select></label>'
+        backup_forms = ""
+        if copies:
+            backup_forms = f"""
+<form action="/operation" method="post">{revision}<h2>Restore a backup</h2>{backup_choice}
+<p>Writes {escape(", ".join(dict.fromkeys(targets)))}. Current user data can be lost.</p>
+<label><input type="checkbox" name="confirmation" value="yes" required> I confirm restoration.</label>
+<button name="action" value="restore">Restore</button></form>
+<form action="/operation" method="post">{revision}<h2>Delete a backup</h2>{backup_choice}
+<label><input type="checkbox" name="confirmation" value="yes" required> I confirm deletion of the selected backup.</label>
+<button name="action" value="delete">Delete selected backup</button></form>
+<form action="/operation" method="post">{revision}<h2>Delete all backups</h2>
+<label><input type="checkbox" name="confirmation" value="yes" required> I confirm deletion of every backup on this SD card.</label>
+<button name="action" value="delete-all">Delete all backups</button></form>"""
         self.page(f"""<section><h2>Device status</h2><p>{escape(installer.profile.board_id)}</p>
 <p>IPv4: {address or "Waiting for a DHCP address"}</p><p>SD free space: {space} MiB</p></section>
 <section><h2>Firmware</h2><ul>{rows}</ul></section>
 <section><h2>Backups</h2><ul>{downloads or "<li>No backups yet</li>"}</ul></section>
 <section><h2>Operation status</h2><pre>{escape(installer.progress())}</pre>
 <p><a href="/">Refresh status</a></p></section>
-<p>NAND installation writes {escape(", ".join(dict.fromkeys(targets)))}.</p>
-<p>Keep power and SD connected until readback completes.</p>
-<form action="/operation" method="post">
-<p><label>Image or backup <select name="selection">{choices}</select></label></p>
-<p><label>Operation <select name="action"><option>verify</option><option>install</option>
-<option>backup</option><option>restore</option><option>reinitialize</option>
-<option value="delete">Delete selected backup</option><option value="delete-all">Delete all backups</option></select></label></p>
-<input type="hidden" name="revision" value="{installer.form_revision}">
-<p><label>Confirmation <input name="confirmation"></label></p>
-<p>For installation type INSTALL. To allow reinitialization and erase user data type ERASE DATA.
-Restoring a backup may overwrite current user data. Type RESTORE NAND to proceed.
-Type DELETE BACKUP or DELETE ALL BACKUPS to confirm backup removal.</p>
-<button>Run operation</button></form><p>Maintenance shell is available on UART.</p>""")
+<form action="/operation" method="post">{revision}<h2>Install firmware</h2>{firmware_choice}
+<p>Writes {escape(", ".join(dict.fromkeys(targets)))}. Keep power and SD connected through verification.</p>
+<label><input type="checkbox" name="confirmation" value="yes" required> I confirm NAND installation.</label>
+<button name="action" value="install">Install</button>
+<button name="action" value="verify" formnovalidate>Check compatibility</button></form>
+<form action="/operation" method="post">{revision}<h2>Install and reinitialize data</h2>{firmware_choice}
+<p>Writes {escape(", ".join(dict.fromkeys(targets)))} and can erase the existing user data.</p>
+<label><input type="checkbox" name="confirmation" value="yes" required> I confirm possible permanent data loss.</label>
+<button name="action" value="reinitialize">Install and reinitialize</button></form>
+<form action="/operation" method="post">{revision}<h2>Back up NAND</h2>
+<button name="action" value="backup">Create backup</button></form>{backup_forms}""")
 
     def do_POST(self):
         if self.path != "/operation":
@@ -456,7 +472,8 @@ Type DELETE BACKUP or DELETE ALL BACKUPS to confirm backup removal.</p>
             self.connection.settimeout(5)
             form = parse_qs(self.rfile.read(length).decode(), keep_blank_values=True, max_num_fields=4)
             host = self.headers.get("Host")
-            if (not host or self.headers.get("Origin") != f"http://{host}"
+            allowed_hosts = {self.connection.getsockname()[0], "zynqflash-installer.local"}
+            if (host not in allowed_hosts or self.headers.get("Origin") != f"http://{host}"
                     or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"):
                 self.send_error(403)
                 return
@@ -468,6 +485,7 @@ Type DELETE BACKUP or DELETE ALL BACKUPS to confirm backup removal.</p>
                     return
                 self.installer.form_revision = str(monotonic_ns())
             args = [form.get(name, [""])[0] for name in ("action", "selection", "confirmation")]
+            args[2] = CONFIRMATIONS.get(args[0], "") if args[2] == "yes" else ""
             result = self.installer.perform(*args)
             self.page('<a href="/">Menu</a><section><p>' + escape(result) + "</p>"
                       + ("<p>Switch off power, remove the SD card, set the jumper to NAND and switch on.</p>"

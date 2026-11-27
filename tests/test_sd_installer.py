@@ -1,7 +1,11 @@
 import hashlib
+from functools import partial
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -56,6 +60,39 @@ class CatalogTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Confirmation"):
                     installer.perform(action, "minimal", phrase)
         self.assertEqual(board.mock_calls, [])
+
+    def test_web_rejects_get_cross_origin_and_post_replay(self):
+        installer = sd_installer.Installer(self.media, board=Mock())
+        installer.perform = Mock(return_value="Done")
+        handler = partial(sd_installer.WebHandler, installer=installer)
+        with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            worker = threading.Thread(target=server.serve_forever)
+            worker.start()
+            try:
+                body = f"action=install&selection=minimal&confirmation=yes&revision={installer.form_revision}"
+                headers = {"Host": "127.0.0.1", "Origin": "http://127.0.0.1",
+                           "Content-Type": "application/x-www-form-urlencoded"}
+
+                def request(method, request_headers):
+                    with self.subTest(method=method, origin=request_headers["Origin"]):
+                        conn = HTTPConnection(*server.server_address)
+                        try:
+                            conn.request(method, "/operation", body=body, headers=request_headers)
+                            response = conn.getresponse()
+                            response.read()
+                            return response.status
+                        finally:
+                            conn.close()
+
+                self.assertEqual(request("GET", headers), 404)
+                self.assertEqual(request("POST", {**headers, "Origin": "http://external.test"}), 403)
+                installer.perform.assert_not_called()
+                self.assertEqual(request("POST", headers), 200)
+                self.assertEqual(request("POST", headers), 409)
+                installer.perform.assert_called_once_with("install", "minimal", "INSTALL")
+            finally:
+                server.shutdown()
+                worker.join()
 
 
 class OfflineSafetyTests(unittest.TestCase):
