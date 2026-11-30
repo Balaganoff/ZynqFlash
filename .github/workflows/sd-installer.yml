@@ -6,6 +6,7 @@ on:
       - '.github/workflows/sd-installer.yml'
       - 'scripts/build-sd-installer*'
       - 'zynqflash/sd_*'
+      - 'zynqflash/engines/**'
       - 'buildroot/external/**'
   workflow_dispatch:
     inputs:
