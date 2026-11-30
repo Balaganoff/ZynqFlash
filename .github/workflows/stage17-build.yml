@@ -56,6 +56,9 @@ jobs:
           output="$PWD/build/stage17-ci/buildroot"
           make -C buildroot/upstream O="$output" BR2_EXTERNAL="$PWD/buildroot/external" antminer_s9_xc7010_v1_3_sdr_defconfig
           make -C buildroot/upstream O="$output" BR2_EXTERNAL="$PWD/buildroot/external" -j"$(nproc)"
+          test -x "$output/target/usr/sbin/ntpd"
+          test -x "$output/target/etc/init.d/S49ntp"
+          test -s "$output/target/etc/ntp.conf"
       - name: Collect source-built artifacts
         env:
           BUILD_KERNEL: ${{ steps.inputs.outputs.kernel }}
