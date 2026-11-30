@@ -1,4 +1,4 @@
-"""Prepare a V1.3 offline SD installer from source-build and licensed inputs."""
+"""Prepare an offline SD installer from source-build and licensed inputs."""
 from __future__ import annotations
 
 import argparse
@@ -152,12 +152,57 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination, boa
         run("dumpimage", "-l", boot / "installer.itb")
 
 
+def prepare_universal(installer, minimal, developer, kernel, dtb, inputs, destination):
+    """Assemble the common-FSBL candidate for hardware qualification."""
+    destination.mkdir(parents=True)
+    boot, images = destination / "boot", destination / "data/images"
+    boot.mkdir()
+    images.mkdir(parents=True)
+    with tempfile.TemporaryDirectory(dir=destination) as temporary:
+        for board in SUPPORTED_BOARDS:
+            revision = board.rsplit("-", 1)[1].upper()
+            stage = Path(temporary) / revision
+            prepare(installer, minimal, developer, kernel, dtb, inputs / revision, stage, board)
+            (stage / "data/images").rename(images / board)
+            shutil.copyfile(stage / "boot/installer.itb", boot / f"installer-{revision}.itb")
+            if revision == "V1.2":
+                shutil.copyfile(stage / "boot/BOOT.BIN", boot / "BOOT.BIN")
+    command = destination / "universal.cmd"
+    command.write_text("""\
+setenv zf_installer
+if dcache off && mw.l 0x04000004 0x19e7ad29 1 && mw.l 0x04000008 0x2d86e652 1 && mw.l 0x04000000 0x19e7ad29 1 && mw.l 0x24000000 0x2d86e652 1; then
+  if cmp.l 0x24000000 0x04000008 1; then
+    if cmp.l 0x04000000 0x04000004 1; then
+      setenv zf_installer installer-V1.2.itb
+    elif cmp.l 0x04000000 0x04000008 1; then
+      setenv zf_installer installer-V1.3.itb
+    fi
+  fi
+  if test -n "${zf_installer}"; then
+    echo ZynqFlash DDR probe selected ${zf_installer}
+    if fatload mmc 0:1 0x08000000 ${zf_installer}; then
+      if iminfo 0x08000000; then bootm 0x08000000; fi
+    fi
+  fi
+fi
+echo ZynqFlash installer stopped: DDR or image validation failed
+""")
+    run("mkimage", "-A", "arm", "-T", "script", "-C", "none", "-n", "ZynqFlash dual-board candidate",
+        "-d", command, boot / "boot.scr")
+    command.unlink()
+
+
 def main():
     command = argparse.ArgumentParser()
     for name in ("installer", "minimal", "developer", "kernel", "dtb", "inputs", "destination"):
         command.add_argument(name, type=Path)
-    command.add_argument("--board", choices=SUPPORTED_BOARDS, default=BOARD)
-    prepare(**vars(command.parse_args()))
+    command.add_argument("--board", choices=(*SUPPORTED_BOARDS, "universal-bench"), default=BOARD)
+    args = vars(command.parse_args())
+    if args["board"] == "universal-bench":
+        del args["board"]
+        prepare_universal(**args)
+    else:
+        prepare(**args)
 
 
 if __name__ == "__main__":

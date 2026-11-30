@@ -5,7 +5,8 @@ inputs=$(realpath "${2:?board input directory required}")
 out=$(realpath -m "${3:?output directory required}")
 revision=${4:-V1.3}
 case "$revision" in
-    V1.2|V1.3) ;;
+    V1.2|V1.3) board="antminer-s9-xc7010-${revision,,}" ;;
+    universal-bench) board="$revision" ;;
     *) printf 'Unsupported board revision: %s\n' "$revision" >&2; exit 2 ;;
 esac
 mkdir -p "$out"
@@ -19,7 +20,7 @@ done
 kernel="$artifacts/sd-kernel/partitioned-kernel/zImage"
 dtb="$artifacts/sd-kernel/nand-install/nand-system.dtb"
 python3 -m zynqflash.sd_image "$scratch/installer" "$scratch/minimal" "$scratch/developer" \
-    "$kernel" "$dtb" "$inputs" "$scratch/stage" --board "antminer-s9-xc7010-${revision,,}"
+    "$kernel" "$dtb" "$inputs" "$scratch/stage" --board "$board"
 
 truncate -s 256M "$scratch/fat.img"
 mkfs.vfat -F 32 -i 5a463130 -n ZYNQFLASH "$scratch/fat.img"
