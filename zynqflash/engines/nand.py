@@ -247,6 +247,24 @@ cp /etc/network/interfaces "$r/etc/network/interfaces"
         if inherit_access and data['variant']=='sdr' and not data_volume:script+='''
 if [ -d /etc/websdr ]; then cp -a /etc/websdr/. "$r/etc/websdr/"; fi
 '''
+        if data_volume and data['variant']=='sdr':script+='''
+d=/mnt/zynqflash-data
+mkdir -p "$d"
+mount -t ubifs ubi0:data "$d"
+trap 'umount "$d"; umount "$r"' EXIT
+mkdir -p "$d/websdr"
+if [ ! -s "$d/websdr/websdr.json" ]; then
+    if [ -L "$r/etc/websdr" ] || [ ! -s "$r/etc/websdr/websdr.json" ]; then
+        echo 'SDR package is missing its default WebSDR configuration' >&2
+        exit 1
+    fi
+    cp -an "$r/etc/websdr/." "$d/websdr/"
+    test -s "$d/websdr/websdr.json"
+fi
+sync
+umount "$d"
+trap - EXIT
+'''
         if data_volume:script+='''
 mkdir -p "$r/etc/init.d"
 rm -rf "$r/etc/websdr"
