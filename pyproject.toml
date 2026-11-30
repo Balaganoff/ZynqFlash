@@ -22,4 +22,4 @@ zynqflash = "zynqflash.cli:main"
 packages = ["zynqflash", "zynqflash.engines", "zynqflash.hardware", "zynqflash.data", "zynqflash.platform"]
 
 [tool.setuptools.package-data]
-zynqflash = ["data/*.json", "data/platform/*.json", "resources/*.sh", "resources/*.c", "resources/*.armv7"]
+zynqflash = ["data/*.json", "data/platform/*.json", "resources/*.sh", "resources/*.c", "resources/*.armv7", "resources/*.html", "resources/*.js"]

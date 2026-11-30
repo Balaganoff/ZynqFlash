@@ -72,7 +72,7 @@ def write_slot(ssh,mtd,offset,image,remote):
     if result.split()[0]!=sha256_file(Path(image)):raise FlashError('slot readback hash mismatch')
 
 def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_tool=None,data_snapshot=None,
-          allow_reformat=True,inherit_access=True):
+          allow_reformat=True,inherit_access=True,reset_data=False):
     log=log or Path('logs/stage14-flash.jsonl');data=firmware.verify(directory,profile);check_images(profile,directory,data)
     info=inspect(ssh);measured=qualify(profile,info)
     boot=Path(directory)/'boot-image.bin';m=measured['boot-area'];size=boot.stat().st_size
@@ -151,7 +151,7 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
         image_bytes=Path(directory,'rootfs.ubifs').stat().st_size
         wanted_data_bytes=data_volume['volume_bytes'] if data_volume else None
         wanted_root_bytes=int(storage.get('rootfs_volume_bytes',0))
-        inplace=(old_root_bytes is not None and old_root_bytes>=max(image_bytes,wanted_root_bytes) and
+        inplace=(not reset_data and old_root_bytes is not None and old_root_bytes>=max(image_bytes,wanted_root_bytes) and
                  ((wanted_data_bytes is not None and old_data_bytes==wanted_data_bytes) or
                   (wanted_data_bytes is None and old_data_bytes is not None) or
                   (wanted_data_bytes is None and old_data_bytes is None)))
@@ -172,6 +172,7 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
                 timeout=120,mutate=True)
         if inplace:
             write_started=True
+            journal(log,'writing_nand',size_bytes=image_bytes)
             ssh.run('ubiupdatevol /dev/ubi0_0 /run/zynqflash/rootfs.ubifs',timeout=600,mutate=True)
             if old_data_bytes is not None:
                 checked=ssh.run('mkdir -p /mnt/zynqflash-data; mount -t ubifs ubi0:data /mnt/zynqflash-data; cd /mnt/zynqflash-data && find . -type f ! -name .zynqflash-data-v1 -exec sha256sum {} \\; | sort',timeout=120,mutate=True)
@@ -181,21 +182,22 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
             journal(log,'root_volume_updated',data_volume_preserved=old_data_bytes is not None,
                     data_volume_bytes=old_data_bytes)
         else:
-            if old_root_bytes is not None:
-                ssh.run('ubidetach /dev/ubi_ctrl -d 0',timeout=60,mutate=True)
+            if old_root_bytes is not None or reset_data:
+                ssh.run(f'ubidetach /dev/ubi_ctrl -m {device_index}',timeout=60,mutate=True,check=not reset_data)
             # The RAM installer carries a byte-for-byte copy of mounted /data.
             # Hash it before any format, then restore and compare after attach.
-            if not data_volume and data_source.strip():
+            if not reset_data and not data_volume and data_source.strip():
                 raise FlashError('package disables /data but user data exists; refusing destructive layout change')
-            if data_volume:
+            if data_volume and not reset_data:
                 used=ssh.run('if [ -d /data ]; then du -sk /data | cut -f1; else echo 0; fi',timeout=30).strip()
                 if int(used or 0)*1024 > data_volume['volume_bytes']*9//10:
                     raise FlashError('existing /data exceeds safe capacity of requested size')
             write_started=True
+            journal(log,'writing_nand',size_bytes=Path(directory,'rootfs.ubi').stat().st_size)
             ssh.run(f'ubiformat /dev/{root["device"]} -y -q -s {root["writesize"]} -O {profile.nand["ubi_geometry_observed"]["vid_header_offset"]} -f /run/zynqflash/rootfs.ubi',timeout=600,mutate=True)
-            journal(log,'root_ubi_recreated',data_migration=bool(data_volume),old_data_volume_bytes=old_data_bytes)
+            journal(log,'root_ubi_recreated',data_migration=bool(data_volume) and not reset_data,old_data_volume_bytes=old_data_bytes)
             ssh.run(f'ubiattach /dev/ubi_ctrl -m {device_index} -O {profile.nand["ubi_geometry_observed"]["vid_header_offset"]}',timeout=120,mutate=True)
-            if data_volume:
+            if data_volume and not reset_data:
                 migration='''set -e
 mkdir -p /mnt/zynqflash-data
 mount -t ubifs ubi0:data /mnt/zynqflash-data
@@ -212,6 +214,7 @@ sync
                 legacy='set -e; d=/mnt/zynqflash-data; if [ ! -e "$d/.zynqflash-data-v1" ]; then [ ! -d /etc/websdr ] || { [ -n "$(ls -A "$d/websdr" 2>/dev/null)" ] || cp -a /etc/websdr/. "$d/websdr/"; }; [ ! -d /etc/zynqflash/user ] || { [ -n "$(ls -A "$d/config/zynqflash" 2>/dev/null)" ] || cp -a /etc/zynqflash/user/. "$d/config/zynqflash/"; }; : > "$d/.zynqflash-data-v1"; fi; sync'
                 ssh.run(legacy,timeout=120,mutate=True)
                 ssh.run('umount /mnt/zynqflash-data',mutate=True)
+        journal(log,'reading_nand',size_bytes=image_bytes)
         # Volume readback hashes the actual rootfs payload, independently of /data.
         digest=ssh.run(f'head -c {Path(directory,"rootfs.ubifs").stat().st_size} /dev/ubi0_0 | sha256sum',timeout=120).split()[0]
         if digest!=sha256_file(Path(directory)/'rootfs.ubifs'):raise FlashError('UBIFS logical volume readback hash mismatch')

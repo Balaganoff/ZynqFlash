@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -142,6 +143,15 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
     # persistent network policy to every newly assembled firmware package.
     network_overlay=ROOT/'buildroot/external/board/zynqflash/overlay'
     configure_rootfs_network(tree,network_overlay)
+    for name in ('zynqflash-serial-root','zynqflash-ssh-key'):
+        relative=Path('usr/bin')/name
+        shutil.copyfile(network_overlay/relative,tree/relative)
+        (tree/relative).chmod(0o755)
+    inittab=tree/'etc/inittab'
+    inittab.write_text(re.sub(r'(?m)^ttyPS0::respawn:.*$',
+                             'ttyPS0::respawn:/usr/bin/zynqflash-serial-root',inittab.read_text()))
+    shadow=tree/'etc/shadow'
+    shadow.write_text(shadow.read_text().replace('root::','root:*:',1))
     # Reusable images use checksum-pinned upstream defaults, never owner settings.
     from .sanitize import clean, WEBSDR_ARCHIVE
     admin=clean(tree,sdr_source=ROOT/'buildroot/upstream/dl/websdr'/WEBSDR_ARCHIVE if variant=='sdr' else None,board_id=profile.board_id)

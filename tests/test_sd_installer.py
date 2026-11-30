@@ -69,7 +69,7 @@ class CatalogTests(unittest.TestCase):
             worker = threading.Thread(target=server.serve_forever)
             worker.start()
             try:
-                body = f"action=install&selection=minimal&confirmation=yes&revision={installer.form_revision}"
+                body = f"action=reinitialize&selection=minimal&confirmation=yes&revision={installer.form_revision}"
                 headers = {"Host": "127.0.0.1", "Origin": "http://127.0.0.1",
                            "Content-Type": "application/x-www-form-urlencoded"}
 
@@ -87,9 +87,9 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(request("GET", headers), 404)
                 self.assertEqual(request("POST", {**headers, "Origin": "http://external.test"}), 403)
                 installer.perform.assert_not_called()
-                self.assertEqual(request("POST", headers), 200)
+                self.assertEqual(request("POST", headers), 202)
                 self.assertEqual(request("POST", headers), 409)
-                installer.perform.assert_called_once_with("install", "minimal", "INSTALL")
+                installer.perform.assert_called_once_with("reinitialize", "minimal", "ERASE DATA")
             finally:
                 server.shutdown()
                 worker.join()

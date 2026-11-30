@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZynqFlash Installer 1.0</title>
+<style>
+:root{color-scheme:light;font:16px/1.5 system-ui;color:#14263a;background:#edf2f6}
+body{margin:0}main{max-width:68rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
+h1,h2,p{margin:0 0 .8rem}h1{font-size:clamp(1.8rem,5vw,3rem)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+section,footer{background:#fff;border:1px solid #d6e0e9;border-radius:1rem;padding:1.25rem}
+footer{margin-top:1rem}label,progress,select{display:block;width:100%}
+button,select,.download{box-sizing:border-box;font:inherit;padding:.5rem .75rem;margin:.3rem 0;border-radius:.45rem}
+button{border:0;background:#184e69;color:#fff;cursor:pointer}button:disabled{opacity:.45;cursor:default}
+button.danger{background:#922e38}.actions{display:flex;flex-wrap:wrap;gap:.45rem}
+select{border:1px solid #708498;background:#fff;color:inherit}
+.download{color:#184e69}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#40556b}
+dt{font-weight:650}dd{margin:0 0 .55rem}progress{accent-color:#16786e}
+#result{font-size:1.22rem;font-weight:700}
+@media(max-width:45rem){.grid{grid-template-columns:1fr}}
+</style>
+<script src="/installer.js" defer></script>
+<main data-revision="@@REVISION@@">
+<h1>ZynqFlash Installer 1.0</h1>
+<div class="grid">
+<section>
+<h2>Прошивка NAND</h2>
+<label for="image">Образ прошивки</label>
+<select id="image">@@IMAGE_OPTIONS@@</select>
+<p>При установке существующая система и пользовательские данные в NAND будут удалены.</p>
+<button class="danger" data-action="reinitialize">Установить</button>
+</section>
+<section>
+<h2>Ход выполнения</h2>
+<p id="stage">Ожидание операции</p>
+<label for="stage-progress">Текущий этап</label>
+<progress id="stage-progress" max="100" value="0"></progress>
+<label for="progress">Общий прогресс</label>
+<progress id="progress" max="100" value="0"></progress>
+<p id="result" role="status"></p>
+<pre id="journal"></pre>
+</section>
+<section>
+<h2>Резервные копии</h2>
+<p>Свободно на SD <strong id="free">@@FREE@@</strong> МиБ</p>
+<label for="backup">Копия NAND</label>
+<select id="backup"><option value="">Выберите копию</option>@@BACKUP_OPTIONS@@</select>
+<div class="actions">
+<button data-action="backup">Создать копию</button>
+<button data-action="restore">Восстановить</button>
+<a class="download" id="download" hidden>Скачать на ПК</a>
+<button data-action="delete">Удалить выбранную</button>
+<button class="danger" data-action="delete-all">Удалить все</button>
+</div>
+</section>
+<section>
+<h2>Информация о плате</h2>
+<dl><dt>Ревизия</dt><dd>Antminer S9 @@BOARD@@</dd>
+<dt>DDR</dt><dd>@@MEMORY@@</dd><dt>NAND</dt><dd>Параллельная NAND · @@NAND_SIZE@@ МиБ</dd>
+<dt>Сеть / IPv4</dt><dd>@@IP@@</dd><dt>Версия установщика</dt><dd>1.0</dd></dl>
+<label for="profile">Профиль платы</label>
+<select id="profile"><option value="">Автоматически</option><option value="@@PROFILE@@">@@BOARD@@</option></select>
+<button data-action="profile">Проверить профиль</button>
+</section>
+</div>
+<footer>Состояние <strong id="status" aria-live="polite">Готов</strong></footer>
+</main>
+</html>

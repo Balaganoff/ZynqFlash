@@ -13,3 +13,4 @@ if [ ! -r /media/installer/images/catalog.json ]; then
 	test -r "$1"
 fi
 printf '%s\n' ZYNQFLASH_RAM_READY >/run/zynqflash-state
+dmesg -n 4

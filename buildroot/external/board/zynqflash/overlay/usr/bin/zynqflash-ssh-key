@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+if [ ! -t 0 ]; then
+    printf '%s\n' 'Run this command from the interactive UART console.' >&2
+    exit 1
+fi
+printf '%s\n' 'Paste one OpenSSH public key and press Enter.'
+IFS= read -r key
+if ! printf '%s\n' "$key" | awk 'NF >= 2 && $1 ~ /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521))$/ && $2 ~ /^[A-Za-z0-9+\/]+=*$/ { ok=1 } END { exit !ok }'; then
+    printf '%s\n' 'Invalid OpenSSH public key.' >&2
+    exit 1
+fi
+awk '$2 == "/data" && $3 == "ubifs" { ok=1 } END { exit !ok }' /proc/mounts
+directory=/data/config/zynqflash/ssh
+umask 077
+mkdir -p "$directory"
+keys=$directory/authorized_keys
+touch "$keys"
+grep -Fqx -- "$key" "$keys" || printf '%s\n' "$key" >>"$keys"
+/etc/init.d/S12ssh-authorized-keys reload
+printf '%s\n' 'SSH public key saved. Connect with ssh root@<IPv4>.'
+ip -4 -o addr show dev eth0

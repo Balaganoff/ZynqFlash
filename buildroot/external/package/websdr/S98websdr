@@ -49,16 +49,20 @@ selected_source_mode() {
 }
 
 hardware_blocker() {
-	if [ -e /etc/init.d/S95sdr-fpga ] && [ ! -e /run/zynqflash-sdr-rx-ready ]; then
-		printf 'v0911 SDRDMA has not captured its first RX frame'
-		return 0
-	fi
 	state=unknown
 	[ -r /sys/class/fpga_manager/fpga0/state ] && IFS= read -r state </sys/class/fpga_manager/fpga0/state || true
 	[ "$state" = operating ] || { printf 'FPGA Manager state is %s' "$state"; return 0; }
 	[ -d /proc/device-tree/openzynqsdr ] || { printf 'original openzynqsdr Device Tree node is absent'; return 0; }
 	[ -e /sys/bus/platform/devices/openzynqsdr/driver ] || { printf 'openzynqsdr platform driver is not bound'; return 0; }
 	[ -e /dev/sdrdma ] || { printf 'original /dev/sdrdma IQ interface is absent'; return 0; }
+	if [ -e /etc/init.d/S95sdr-fpga ] && [ ! -e /run/zynqflash-sdr-rx-ready ]; then
+		if grep -Eq '"profile"[[:space:]]*:[[:space:]]*"antminer-s9-xc7010-v1\.2"' /etc/zynqflash/installation.json; then
+			append_supervisor_log 'Hardware RX is unavailable. Starting HTTP and admin without a synthetic source.'
+		else
+			printf 'v0911 SDRDMA has not captured its first RX frame'
+			return 0
+		fi
+	fi
 	return 1
 }
 

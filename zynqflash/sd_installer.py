@@ -43,6 +43,24 @@ CONFIRMATIONS = {
 }
 FLASH_ACTIONS = {"install", "reinitialize", "restore"}
 
+EVENT_LABELS = {
+    "operation_started": "Проверяем выбранное действие",
+    "preflight": "Проверяем образ и совместимость платы",
+    "nand_health_checked": "Проверены NAND и коррекция ошибок",
+    "backup_verified": "Резервная копия проверена",
+    "writing_nand": "Записываем системный раздел NAND",
+    "reading_nand": "Читаем записанные данные для сверки",
+    "root_ubi_recreated": "Системный раздел NAND записан",
+    "root_volume_updated": "Системный том обновлён",
+    "ubifs_readback_ok": "Содержимое системного тома сверено",
+    "slot_readback_ok": "Загрузочный компонент записан и сверён",
+    "installation_verified": "Запись NAND проверена",
+    "recovery_readback_verified": "Восстановленная NAND проверена",
+    "flash_failed": "Ошибка записи NAND",
+    "automatic_rollback_verified": "Предыдущее состояние восстановлено",
+    "rollback_failed": "Автоматическое восстановление не удалось",
+}
+
 
 def v12_factory_profile(v12, fixed_slots):
     """V1.2 factory U-Boot uses fixed kernel/DTB slots like the V1.3 chain."""
@@ -162,6 +180,37 @@ class Installer:
             folder.mkdir(mode=0o700, exist_ok=True)
         self.form_lock = threading.Lock()
         self.form_revision = str(monotonic_ns())
+        self.web_job = None
+
+    def start_web_job(self, action, selection, confirmation):
+        if self.web_job and self.web_job["state"] == "running":
+            raise ValueError("Уже выполняется другая операция")
+        if action == "reinitialize" and selection not in self.images:
+            raise ValueError("Выберите образ прошивки")
+        if action in {"restore", "delete"} and selection not in self.backups():
+            raise ValueError("Выберите существующую резервную копию")
+        marker = self.scratch / "last-transaction"
+        previous = marker.read_text() if marker.is_file() else ""
+        job = {"id": str(monotonic_ns()), "state": "running", "message": "", "previous": previous}
+        self.web_job = job
+
+        def execute():
+            try:
+                result = self.perform(action, selection, confirmation)
+                message = {
+                    "reinitialize": "Установка успешно завершена. NAND проверена. Выключите питание, извлеките SD-карту, переключите перемычку на NAND и включите плату",
+                    "backup": "Резервная копия создана и проверена",
+                    "restore": "NAND восстановлена и проверена. Выключите питание перед извлечением SD-карты",
+                    "delete": "Резервная копия удалена",
+                    "delete-all": "Резервные копии удалены",
+                }.get(action, result)
+                job.update(state="done", message=message)
+            except Exception as exc:
+                job.update(state="error", message=str(exc))
+
+        threading.Thread(target=execute, name="nand-operation", daemon=True).start()
+        return job["id"]
+
 
     @staticmethod
     def detect_profile(info):
@@ -280,7 +329,8 @@ class Installer:
                 with verified_package(self.catalog_dir, self.images[selection], self.profile, self.boot, self.scratch) as (package, _):
                     result = flash(self.board, self.profile, package, apply=action != "verify",
                                    backup_dir=state / "nand-backup", log=log, audit_tool=auditor,
-                                   allow_reformat=action == "reinitialize", inherit_access=False)
+                                   allow_reformat=action == "reinitialize", inherit_access=False,
+                                   reset_data=action == "reinitialize")
                 if action == "verify":
                     return "Package, board, geometry, ECC and boot compatibility verified"
                 if not result.get("verified"):
@@ -316,68 +366,83 @@ class Installer:
 
 
 def uart(installer):
-    operations = ("install", "backup", "restore", "verify", "progress", "reinitialize", "delete", "delete-all", "shell")
+    menu = (
+        ("reinitialize", "Установить прошивку"), ("backup", "Создать резервную копию"),
+        ("restore", "Восстановить резервную копию"), ("delete", "Удалить выбранную копию"),
+        ("delete-all", "Удалить все копии"), ("progress", "Состояние устройства"),
+        ("shell", "Сервисная консоль root"),
+    )
     while True:
         print(f"\nZynqFlash Installer 1.0 | {installer.profile.board_id}")
-        print("Web: http://zynqflash-installer.local/ or the IPv4 address below")
-        print(installer.board.run("ip -4 -o addr show dev eth0", check=False).strip())
-        for number, label in enumerate(("Install firmware", "Back up NAND", "Restore NAND",
-                                        "Verify firmware", "Operation status",
-                                        "Install and reinitialize NAND data", "Delete a backup",
-                                        "Delete all backups", "Maintenance console"), 1):
+        address = installer.board.run("ip -4 -o addr show dev eth0", check=False).strip()
+        print(address or "Ожидается адрес IPv4")
+        for number, (_, label) in enumerate(menu, 1):
             print(f"{number}. {label}")
         try:
-            choice = input("> ").strip()
-            if choice not in "123456789" or len(choice) != 1:
+            choice = input("Выберите действие: ").strip()
+            if not choice.isdecimal() or not 1 <= int(choice) <= len(menu):
+                print("Введите номер пункта меню")
                 continue
-            action = operations[int(choice) - 1]
+            action, label = menu[int(choice) - 1]
+            print(label, flush=True)
             if action == "shell":
-                subprocess.run(["/bin/sh", "-l"])
+                subprocess.run(["/bin/sh", "-i"])
                 continue
             if action == "progress":
-                print(installer.progress())
+                events = installer.progress().splitlines()[1:]
+                print("\n".join(EVENT_LABELS[e] for e in events if e in EVENT_LABELS) or "Готов")
                 continue
             selection = ""
-            if action not in {"backup", "delete-all"}:
+            if action in {"reinitialize", "restore", "delete"}:
                 choices = ([(key, installer.backup_label(key)) for key in installer.backups()]
-                           if action in {"restore", "delete"} else
+                           if action != "reinitialize" else
                            [(key, row["name"]) for key, row in installer.images.items()])
                 if not choices:
-                    print("No backups available.")
+                    print("Нет доступных копий")
                     continue
-                for number, (_, label) in enumerate(choices, 1):
-                    print(f"{number}. {label}")
-                choice = input("Select an entry (Enter cancels): ").strip()
+                for number, (_, name) in enumerate(choices, 1):
+                    print(f"{number}. {name}")
+                choice = input("Выберите номер или нажмите Enter для отмены: ").strip()
                 if not choice.isdecimal() or not 1 <= int(choice) <= len(choices):
                     continue
-                selection, label = choices[int(choice) - 1]
-                print(f"Selected: {label}")
-            phrase = CONFIRMATIONS.get(action)
-            confirmation = ""
+                selection, name = choices[int(choice) - 1]
+                print(f"Выбрано — {name}")
+            phrase = CONFIRMATIONS.get(action, "")
             if phrase:
-                if action in {"reinitialize", "restore"}:
-                    print("This can replace existing user data. A new installation first saves the old NAND.")
-                confirmation = input(f"Type {phrase} to proceed: ")
-            print("Working. Keep power and SD connected.", flush=True)
+                warning = ("Система и пользовательские данные в NAND будут заменены."
+                           if action in {"reinitialize", "restore"} else "Копии будут удалены с карты.")
+                print(warning)
+                if input("Введите ДА для подтверждения: ").strip().upper() not in {"ДА", "YES"}:
+                    print("Отменено")
+                    continue
+            print("Операция началась. Оставьте питание и SD подключёнными.", flush=True)
             done = threading.Event()
+            previous = installer.progress()
+
             def monitor():
-                previous = ""
+                nonlocal previous
                 while not done.wait(2):
                     current = installer.progress()
                     if current != previous:
-                        print(current, flush=True)
+                        events = current.splitlines()[1:]
+                        if events and events[-1] in EVENT_LABELS:
+                            print(EVENT_LABELS[events[-1]], flush=True)
                         previous = current
+
             thread = threading.Thread(target=monitor, daemon=True)
             thread.start()
             try:
-                print(installer.perform(action, selection, confirmation))
+                installer.perform(action, selection, phrase)
+                print("Операция завершена успешно")
+                if action in {"reinitialize", "restore"}:
+                    print("NAND проверена. Выключите питание, извлеките SD-карту, переключите перемычку на NAND и включите плату.")
             finally:
                 done.set()
                 thread.join()
         except EOFError:
             return
         except Exception as exc:
-            print(f"Error: {exc}")
+            print(f"Ошибка: {exc}")
 
 
 class WebHandler(BaseHTTPRequestHandler):
@@ -388,31 +453,46 @@ class WebHandler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def page(self, body, code=200):
-        response = ('''<!doctype html><html lang="en"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ZynqFlash Installer</title>
-<style>
-body{margin:0;background:#eef2f6;color:#132638;font:1rem/1.6 system-ui}
-main{max-width:56rem;margin:auto;padding:clamp(1rem,4vw,3rem)}
-section,form{background:white;border:1px solid #d5dfe8;border-radius:1rem;padding:1rem 1.25rem;margin-block:1rem}
-h1,h2{line-height:1.2}h1{font-size:clamp(1.7rem,5vw,2.6rem)}
-button,select,input{font:inherit;padding:.4rem .65rem;border:1px solid #748697;border-radius:.4rem;max-width:100%}
-button{background:#174e69;color:white;cursor:pointer}a{color:#135275}
-pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}
-</style>
-<main><h1>ZynqFlash Installer 1.0</h1>''' + body + "</main>").encode()
+    def send_content(self, response, content_type, code=200):
+        response = response.encode()
         self.send_response(code)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(response)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(response)
 
+    def json(self, data, code=200):
+        self.send_content(json.dumps(data, ensure_ascii=False), "application/json; charset=utf-8", code)
+
+    def page(self, body, code=200):
+        self.send_content(body, "text/html; charset=utf-8", code)
+
     def do_GET(self):
-        if self.path == "/progress":
-            self.page('<a href="/">Menu</a><pre>' + escape(self.installer.progress()) + "</pre>")
+        if self.path == "/installer.js":
+            self.send_content(Path(__file__).with_name("resources").joinpath("installer.js").read_text(encoding="utf-8"),
+                              "text/javascript; charset=utf-8")
+            return
+        if self.path == "/api/backups":
+            installer = self.installer
+            self.json({"free": shutil.disk_usage(installer.media).free // 1024**2,
+                       "copies": [{"key": key, "label": installer.backup_label(key)}
+                                  for key in installer.backups()]})
+            return
+        if self.path.partition("?")[0] == "/api/status":
+            job = self.installer.web_job
+            requested = parse_qs(self.path.partition("?")[2]).get("job", [""])[0]
+            if not job or (job["state"] != "running" and requested != job["id"]):
+                self.json({"state": "ready"})
+                return
+            marker = self.installer.scratch / "last-transaction"
+            current = marker.read_text() if marker.is_file() else ""
+            events = self.installer.progress().splitlines()[1:] if current and current != job["previous"] else []
+            phase = "write" if any(line in {"writing_nand", "reading_nand"} for line in events) else "check"
+            events = [EVENT_LABELS[line] for line in events if line in EVENT_LABELS]
+            self.json({"id": job["id"], "state": job["state"], "message": job["message"],
+                       "phase": phase, "events": events[-8:]})
             return
         if self.path.startswith("/backup/"):
             key = self.path.removeprefix("/backup/")
@@ -433,51 +513,22 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}
             self.send_error(404)
             return
         installer = self.installer
-        rows = "".join(f"<li>{escape(row['name'])} — {escape(row['description'])} ({row['size'] // 1024**2} MiB)</li>"
-                       for row in installer.images.values())
-        choices = "".join(f'<option value="{key}">{escape(row["name"])}</option>' for key, row in installer.images.items())
+        choices = "".join(f'<option value="{key}">{escape(row["name"])}</option>'
+                          for key, row in installer.images.items())
         copies = "".join(f'<option value="{key}">{escape(installer.backup_label(key))}</option>'
                          for key in installer.backups())
-        downloads = "".join(f'<li>{escape(installer.backup_label(key))} '
-                            f'<a href="/backup/{key}">Download</a></li>' for key in installer.backups())
-        space = shutil.disk_usage(installer.media).free // 1024**2
-        targets = [installer.profile.nand["installation"]["root_partition"]]
-        targets.extend(slot["partition"] for slot in installer.profile.nand["installation"]["slots"].values()
-                       if not slot.get("preserve_existing"))
-        address = escape(installer.board.run("ip -4 -o addr show dev eth0", check=False).strip())
-        revision = f'<input type="hidden" name="revision" value="{installer.form_revision}">'
-        firmware_choice = f'<label>Firmware <select name="selection" required>{choices}</select></label>'
-        backup_choice = f'<label>Backup <select name="selection" required>{copies}</select></label>'
-        backup_forms = ""
-        if copies:
-            backup_forms = f"""
-<form action="/operation" method="post">{revision}<h2>Restore a backup</h2>{backup_choice}
-<p>Writes {escape(", ".join(dict.fromkeys(targets)))}. Current user data can be lost.</p>
-<label><input type="checkbox" name="confirmation" value="yes" required> I confirm restoration.</label>
-<button name="action" value="restore">Restore</button></form>
-<form action="/operation" method="post">{revision}<h2>Delete a backup</h2>{backup_choice}
-<label><input type="checkbox" name="confirmation" value="yes" required> I confirm deletion of the selected backup.</label>
-<button name="action" value="delete">Delete selected backup</button></form>
-<form action="/operation" method="post">{revision}<h2>Delete all backups</h2>
-<label><input type="checkbox" name="confirmation" value="yes" required> I confirm deletion of every backup on this SD card.</label>
-<button name="action" value="delete-all">Delete all backups</button></form>"""
-        self.page(f"""<section><h2>Device status</h2><p>{escape(installer.profile.board_id)}</p>
-<p>IPv4: {address or "Waiting for a DHCP address"}</p><p>SD free space: {space} MiB</p></section>
-<section><h2>Firmware</h2><ul>{rows}</ul></section>
-<section><h2>Backups</h2><ul>{downloads or "<li>No backups yet</li>"}</ul></section>
-<section><h2>Operation status</h2><pre>{escape(installer.progress())}</pre>
-<p><a href="/">Refresh status</a></p></section>
-<form action="/operation" method="post">{revision}<h2>Install firmware</h2>{firmware_choice}
-<p>Writes {escape(", ".join(dict.fromkeys(targets)))}. Keep power and SD connected through verification.</p>
-<label><input type="checkbox" name="confirmation" value="yes" required> I confirm NAND installation.</label>
-<button name="action" value="install">Install</button>
-<button name="action" value="verify" formnovalidate>Check compatibility</button></form>
-<form action="/operation" method="post">{revision}<h2>Install and reinitialize data</h2>{firmware_choice}
-<p>Writes {escape(", ".join(dict.fromkeys(targets)))} and can erase the existing user data.</p>
-<label><input type="checkbox" name="confirmation" value="yes" required> I confirm possible permanent data loss.</label>
-<button name="action" value="reinitialize">Install and reinitialize</button></form>
-<form action="/operation" method="post">{revision}<h2>Back up NAND</h2>
-<button name="action" value="backup">Create backup</button></form>{backup_forms}""")
+        address = re.search(r"\binet (\S+)", installer.board.run("ip -4 -o addr show dev eth0", check=False))
+        ipv4 = address[1].split("/")[0] if address else "Ожидается DHCP"
+        board = installer.profile.board_id.rsplit("-", 1)[1].upper()
+        memory = "1 ГиБ" if board == "V1.2" else "512 МиБ"
+        free = shutil.disk_usage(installer.media).free // 1024**2
+        nand_size = installer.profile.nand["geometry"]["size_bytes"] // 1024**2
+        template = Path(__file__).with_name("resources").joinpath("installer.html").read_text(encoding="utf-8")
+        fields = {"IMAGE_OPTIONS": choices, "BACKUP_OPTIONS": copies, "BOARD": board,
+                  "MEMORY": memory, "IP": escape(ipv4), "FREE": str(free),
+                  "NAND_SIZE": str(nand_size), "REVISION": installer.form_revision,
+                  "PROFILE": installer.profile.board_id}
+        self.page(re.sub(r"@@([A-Z_]+)@@", lambda match: fields[match[1]], template))
 
     def do_POST(self):
         if self.path != "/operation":
@@ -497,19 +548,29 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}label{display:block}
                 return
             if any(len(values) != 1 for values in form.values()):
                 raise ValueError("Invalid repeated form field")
+            args = [form.get(name, [""])[0] for name in ("action", "selection", "confirmation")]
+            action, selection, confirmation = args
+            if action == "profile":
+                if selection and selection != self.installer.profile.board_id:
+                    raise ValueError("Выбранный профиль несовместим с обнаруженной платой")
+                with self.installer.operation_lock():
+                    self.installer.check_board()
+                self.json({"message": "Совместимость профиля подтверждена"})
+                return
+            if action not in {"reinitialize", "backup", "restore", "delete", "delete-all"}:
+                raise ValueError("Неизвестная операция")
+            if action in CONFIRMATIONS and confirmation != "yes":
+                raise ValueError("Требуется подтверждение")
             with self.installer.form_lock:
                 if form.get("revision", [""])[0] != self.installer.form_revision:
-                    self.page('<a href="/">Refresh the menu before submitting another operation</a>', 409)
+                    self.json({"message": "Форма устарела. Откройте страницу заново"}, 409)
                     return
+                identifier = self.installer.start_web_job(action, selection, CONFIRMATIONS.get(action, ""))
                 self.installer.form_revision = str(monotonic_ns())
-            args = [form.get(name, [""])[0] for name in ("action", "selection", "confirmation")]
-            args[2] = CONFIRMATIONS.get(args[0], "") if args[2] == "yes" else ""
-            result = self.installer.perform(*args)
-            self.page('<a href="/">Menu</a><section><p>' + escape(result) + "</p>"
-                      + ("<p>Switch off power, remove the SD card, set the jumper to NAND and switch on.</p>"
-                         if args[0] in FLASH_ACTIONS else "") + "</section>")
+                revision = self.installer.form_revision
+            self.json({"id": identifier, "revision": revision}, 202)
         except Exception as exc:
-            self.page('<a href="/">Menu</a><p>Error: ' + escape(str(exc)) + "</p>", 400)
+            self.json({"message": str(exc)}, 400)
 
 
 def main():
