@@ -16,10 +16,11 @@ from .initramfs import create
 from .legacy_fit import compatible_fit
 from .manifest import sha256_file
 from .profile import BoardProfile
-from .sd_installer import BOARD, load_catalog
+from .sd_installer import BOARD, SUPPORTED_BOARDS, load_catalog, v12_factory_profile
 from .storage import apply_profile_partitions
 
 SD_BOOT_SHA256 = "7b07d3b6cad1e5644debfcad2142e97dfd94fbb3560e32add1c9d4979dbaeb75"
+V12_SD_BOOT_SHA256 = "b92e87d63074471697633ce3598d20e3d4553a5c0638a00042413c054d634d20"
 OPTIONS = (
     ("sdr", "Linux + SDR", "Stage 17 hardware WebSDR", "sdr"),
     ("minimal", "Minimal Linux", "Buildroot with network, SSH and UART", "linux"),
@@ -31,19 +32,23 @@ def run(*command):
     subprocess.run([str(item) for item in command], check=True)
 
 
-def prepare(installer, minimal, developer, kernel, dtb, inputs, destination):
-    profile = BoardProfile.load(Path(__file__).with_name("data") / (BOARD + ".json"))
+def prepare(installer, minimal, developer, kernel, dtb, inputs, destination, board=BOARD):
+    data_dir = Path(__file__).with_name("data")
+    profile = BoardProfile.load(data_dir / (BOARD + ".json"))
+    v12 = board == SUPPORTED_BOARDS[0]
+    if v12:
+        profile = v12_factory_profile(BoardProfile.load(data_dir / (board + ".json")), profile)
     inputs, destination = Path(inputs), Path(destination)
     sd_boot = inputs / "BOOT.BIN"
-    if sha256_file(sd_boot) != SD_BOOT_SHA256:
-        raise ValueError("BOOT.BIN differs from the known V1.3 SD boot chain")
+    if sha256_file(sd_boot) != (V12_SD_BOOT_SHA256 if v12 else SD_BOOT_SHA256):
+        raise ValueError(f"BOOT.BIN differs from the tested SD boot chain for {board}")
     boot, images = destination / "boot", destination / "data/images"
     boot.mkdir(parents=True)
     images.mkdir(parents=True)
     shutil.copyfile(sd_boot, boot / "BOOT.BIN")
     with tempfile.TemporaryDirectory(dir=destination) as temporary:
         scratch = Path(temporary)
-        sdr_input = inputs / "stage17-sdr-attenuator-v13.pkg"
+        sdr_input = inputs / ("stage17-sdr-v12-bench.pkg" if v12 else "stage17-sdr-attenuator-v13.pkg")
         sdr = firmware.unpack(sdr_input, scratch / "sdr")
         verify = firmware.verify(sdr, profile)
         check_images(profile, sdr, verify)
@@ -63,6 +68,10 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination):
                 target = scratch / profile.data["builder"][name]
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, target)
+                if v12 and name == "dtb_cache":
+                    nodes = subprocess.check_output(["fdtget", "-l", target, "/"], text=True).splitlines()
+                    memory = next(node for node in nodes if node == "memory" or node.startswith("memory@"))
+                    run("fdtput", "-t", "x", target, "/" + memory, "reg", "0", "40000000")
             overlay = "buildroot/external/board/zynqflash/overlay"
             shutil.copytree(original_root / overlay, scratch / overlay)
             packages = {"sdr": sdr_input}
@@ -77,10 +86,10 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination):
             shutil.copyfile(packages[key], target)
             rows.append({"id": key, "name": name, "description": description, "variant": variant,
                          "file": target.name, "sha256": sha256_file(target), "size": target.stat().st_size})
-        catalog = {"format": "zynqflash-sd-catalog-v1", "board": BOARD,
+        catalog = {"format": "zynqflash-sd-catalog-v1", "board": board,
                    "boot_reference": boot_reference, "images": rows}
         (images / "catalog.json").write_text(json.dumps(catalog, indent=2, sort_keys=True) + "\n")
-        load_catalog(images)
+        load_catalog(images, board)
 
         tree = scratch / "ram"
         shutil.copytree(Path(installer) / "target", tree, symlinks=True)
@@ -114,7 +123,7 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination):
         ramdisk = scratch / "installer.cpio.gz"
         create(tree, ramdisk, {"init": ("file", 0o755, (assets / "init").read_bytes())})
         installer_dtb = scratch / "installer.dtb"
-        shutil.copyfile(dtb, installer_dtb)
+        shutil.copyfile(scratch / profile.data["builder"]["dtb_cache"], installer_dtb)
         apply_profile_partitions(profile, installer_dtb)
         # The V1.3 design declares no SD write-protect pin (xlnx,has-wp=0).
         # The installer needs writable scratch and backup storage on its SD.
@@ -147,6 +156,7 @@ def main():
     command = argparse.ArgumentParser()
     for name in ("installer", "minimal", "developer", "kernel", "dtb", "inputs", "destination"):
         command.add_argument(name, type=Path)
+    command.add_argument("--board", choices=SUPPORTED_BOARDS, default=BOARD)
     prepare(**vars(command.parse_args()))
 
 
