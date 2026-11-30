@@ -1,6 +1,7 @@
 #!/bin/sh
 # The physical UART is the owner recovery console. Network access uses keys.
 export HOME=/root USER=root LOGNAME=root TERM=${TERM:-vt100}
+stty sane 115200 clocal -crtscts
 cd /root || exit 1
 printf '\n%s\n' 'ZynqFlash UART root | SSH setup: zynqflash-ssh-key | exit: exit'
 exec /bin/sh -i
