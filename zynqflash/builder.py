@@ -35,6 +35,21 @@ def apply_sdrdma_device_tree(profile, dtb):
     bound=subprocess.check_output(['fdtget','-t','x',dtb,node,'memory-region'],text=True).strip()
     if bound.lower()!=phandle.lower():raise ValueError('failed to bind SDRDMA reserved-memory phandle into Device Tree')
 
+def configure_rootfs_console(tree, overlay):
+    for name in ('zynqflash-serial-root','zynqflash-ssh-key'):
+        relative=Path('usr/bin')/name
+        (tree/relative).write_text((overlay/relative).read_text(), newline='\n')
+        (tree/relative).chmod(0o755)
+    inittab=tree/'etc/inittab'
+    text,count=re.subn(r'(?m)^ttyPS0::respawn:.*$',
+                       'ttyPS0::respawn:/usr/bin/zynqflash-serial-root',inittab.read_text())
+    if count != 1:
+        raise ValueError('Expected one controlling UART entry in inittab')
+    inittab.write_text(text, newline='\n')
+    shadow=tree/'etc/shadow'
+    shadow.write_text(re.sub(r'(?m)^root::','root:*:',shadow.read_text()), newline='\n')
+
+
 def configure_rootfs_network(tree, overlay):
     tree=Path(tree);overlay=Path(overlay)
     init=tree/'etc/init.d/S39network-config';init.parent.mkdir(parents=True,exist_ok=True)
@@ -143,15 +158,7 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
     # persistent network policy to every newly assembled firmware package.
     network_overlay=ROOT/'buildroot/external/board/zynqflash/overlay'
     configure_rootfs_network(tree,network_overlay)
-    for name in ('zynqflash-serial-root','zynqflash-ssh-key'):
-        relative=Path('usr/bin')/name
-        shutil.copyfile(network_overlay/relative,tree/relative)
-        (tree/relative).chmod(0o755)
-    inittab=tree/'etc/inittab'
-    inittab.write_text(re.sub(r'(?m)^ttyPS0::respawn:.*$',
-                             'ttyPS0::respawn:/usr/bin/zynqflash-serial-root',inittab.read_text()))
-    shadow=tree/'etc/shadow'
-    shadow.write_text(shadow.read_text().replace('root::','root:*:',1))
+    configure_rootfs_console(tree,network_overlay)
     # Reusable images use checksum-pinned upstream defaults, never owner settings.
     from .sanitize import clean, WEBSDR_ARCHIVE
     admin=clean(tree,sdr_source=ROOT/'buildroot/upstream/dl/websdr'/WEBSDR_ARCHIVE if variant=='sdr' else None,board_id=profile.board_id)

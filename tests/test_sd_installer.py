@@ -63,7 +63,16 @@ class CatalogTests(unittest.TestCase):
 
     def test_web_rejects_get_cross_origin_and_post_replay(self):
         installer = sd_installer.Installer(self.media, board=Mock())
-        installer.perform = Mock(return_value="Done")
+        installer.board.run.return_value = ""
+        entered = threading.Event()
+        release = threading.Event()
+
+        def perform(*args):
+            entered.set()
+            self.assertTrue(release.wait(5))
+            return "Done"
+
+        installer.perform = Mock(side_effect=perform)
         handler = partial(sd_installer.WebHandler, installer=installer)
         with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
             worker = threading.Thread(target=server.serve_forever)
@@ -88,9 +97,19 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(request("POST", {**headers, "Origin": "http://external.test"}), 403)
                 installer.perform.assert_not_called()
                 self.assertEqual(request("POST", headers), 202)
+                self.assertTrue(entered.wait(2))
+                self.assertFalse(release.is_set())
                 self.assertEqual(request("POST", headers), 409)
                 installer.perform.assert_called_once_with("reinitialize", "minimal", "ERASE DATA")
+                conn = HTTPConnection(*server.server_address)
+                try:
+                    conn.request("GET", "/api/status")
+                    response = conn.getresponse()
+                    self.assertEqual(json.load(response)["state"], "running")
+                finally:
+                    conn.close()
             finally:
+                release.set()
                 server.shutdown()
                 worker.join()
 

@@ -353,16 +353,18 @@ class Installer:
         if not IDENTIFIER.fullmatch(name):
             return "Opening transaction journal…"
         state = self.records / name
-        parts = [state.name]
-        for name in ("transaction.jsonl", "error.txt"):
-            file = state / name
-            if file.is_file():
-                if name.endswith(".jsonl"):
-                    parts.extend(json.loads(line)["event"] for line in file.read_text().splitlines(keepends=True)
-                                 if line.endswith("\n"))
-                else:
-                    parts.append(file.read_text())
+        parts = [state.name, *(row["event"] for row in self.journal_events(state.name))]
+        if (state / "error.txt").is_file():
+            parts.append((state / "error.txt").read_text())
         return "\n".join(parts)
+
+    def journal_events(self, key):
+        if not IDENTIFIER.fullmatch(key):
+            return []
+        path = self.records / key / "transaction.jsonl"
+        if not path.is_file():
+            return []
+        return [json.loads(line) for line in path.read_text().splitlines(keepends=True) if line.endswith("\n")]
 
 
 def uart(installer):
@@ -488,9 +490,11 @@ class WebHandler(BaseHTTPRequestHandler):
                 return
             marker = self.installer.scratch / "last-transaction"
             current = marker.read_text() if marker.is_file() else ""
-            events = self.installer.progress().splitlines()[1:] if current and current != job["previous"] else []
+            rows = self.installer.journal_events(current) if current and current != job["previous"] else []
+            events = [row["event"] for row in rows]
             phase = "write" if any(line in {"writing_nand", "reading_nand"} for line in events) else "check"
-            events = [EVENT_LABELS[line] for line in events if line in EVENT_LABELS]
+            events = [EVENT_LABELS[row["event"]] + (f' · {row["size_bytes"]:,} байт' if "size_bytes" in row else "")
+                      for row in rows if row["event"] in EVENT_LABELS]
             self.json({"id": job["id"], "state": job["state"], "message": job["message"],
                        "phase": phase, "events": events[-8:]})
             return
