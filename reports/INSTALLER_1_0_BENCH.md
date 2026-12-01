@@ -22,4 +22,6 @@ On 2B the SD installer built at `c88dfd5` accepted both a password set with `pas
 
 On 2B, Linux + Developer was installed from the `c88dfd5` SD card with the `a0379be` NAND engine and installer loaded into RAM. The installer accepted the stock boot chain. Boot component and system volume readback passed, and the installer returned to its UART menu. The NAND health check reported five corrected bits and zero uncorrectable errors.
 
+2B then booted Developer from NAND (`BOOT_MODE=0x4`, `/` on `ubi0:rootfs`, no `mmcblk` devices) and reached interactive UART root. GDB server 16.3, strace 7.1, tcpdump 4.99.6, GNU Make 4.4.1 and gpioinfo 1.6.5 executed. BusyBox provides `i2cdetect`. All reported MTD ECC failure counters were zero. The first SSH handshake timed out shortly after network startup. On retry at `192.168.2.35`, root login passed with both a password set through UART and a public key. An out-of-subnet connection received no SSH banner. Temporary credentials were removed.
+
 On 01 the same SD build passed password and key login before a clean SDR installation. After cold NAND boot without SD, WebSDR and its admin page returned HTTP 200 without an ADC. The first SSH attempt timed out during startup; a retry verified password and key login. The user also confirmed the receiver page loaded.
