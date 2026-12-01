@@ -20,4 +20,6 @@ On 01 the first write reached both boot-slot readbacks. BusyBox `cp -a -n source
 
 On 2B the SD installer built at `c88dfd5` accepted both a password set with `passwd` and a public key. After a clean Minimal Linux installation and cold NAND boot without SD, both login methods passed again. In both environments a connection outside the `eth0` subnet received no SSH banner. The temporary credentials were removed after each test.
 
+On 2B, Linux + Developer was installed from the `c88dfd5` SD card with the `a0379be` NAND engine and installer loaded into RAM. The installer accepted the stock boot chain. Boot component and system volume readback passed, and the installer returned to its UART menu. The NAND health check reported five corrected bits and zero uncorrectable errors.
+
 On 01 the same SD build passed password and key login before a clean SDR installation. After cold NAND boot without SD, WebSDR and its admin page returned HTTP 200 without an ADC. The first SSH attempt timed out during startup; a retry verified password and key login. The user also confirmed the receiver page loaded.
