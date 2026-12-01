@@ -116,6 +116,24 @@ class CatalogTests(unittest.TestCase):
 
 
 class OfflineSafetyTests(unittest.TestCase):
+    def test_stock_v13_boot_chain_requires_known_digest_and_fixed_slots(self):
+        profile = sd_installer.BoardProfile.load(
+            Path(sd_installer.__file__).with_name("data") / (sd_installer.BOARD + ".json"))
+        reference = {"size": 2559872, "sha256": "0" * 64}
+        stock = "838294ad3c7a541d3855835f67c5ad891ee127690fcfb20b1345f9add3787086"
+        with patch.object(nand, "nand_readback", side_effect=["1" * 64, stock]) as readback:
+            self.assertEqual(nand.qualify_boot_chain(Mock(), profile, "mtd0", reference),
+                             "v1.3-stock-2018-fixed-slots")
+            self.assertEqual(readback.call_args.args[1:], ("mtd0", 0, 0x400000))
+        with patch.object(nand, "nand_readback", return_value="1" * 64):
+            with self.assertRaises(nand.FlashError):
+                nand.qualify_boot_chain(Mock(), profile, "mtd0", reference)
+        profile.nand["installation"]["slots"]["dtb"]["offset_bytes"] += 0x20000
+        with patch.object(nand, "nand_readback", side_effect=["1" * 64, stock]) as readback:
+            with self.assertRaises(nand.FlashError):
+                nand.qualify_boot_chain(Mock(), profile, "mtd0", reference)
+            self.assertEqual(readback.call_count, 1)
+
     def test_slot_readback_checks_nanddump_exit_and_excludes_padding(self):
         board = Mock()
         def execute(command, **kwargs):
@@ -185,7 +203,7 @@ class OfflineSafetyTests(unittest.TestCase):
                         "rootfs-ubi": {"device": "mtd1", "flags": 0x400}}
             profile = Mock(board_id=sd_installer.BOARD)
             profile.nand = {"installation": {"root_partition": "rootfs-ubi", "slots": {},
-                                              "boot_chain": {"capacity_bytes": 8192}},
+                                              "boot_chain": {"offset_bytes": 0, "capacity_bytes": 8192}},
                             "ubi_geometry_observed": {"vid_header_offset": 2048}}
             saved = {"whole_nand_covered": True, "inventory": info, "post_read_inventory": info,
                      "bad_block_maps": {"mtd1": {"bad_blocks": []}}}

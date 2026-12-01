@@ -23,6 +23,33 @@ def nand_readback(ssh, device, offset, size, *, timeout=120):
         raise FlashError(f'NAND readback produced no SHA-256: /dev/{device}, offset {offset}, size {size}')
     return output[0]
 
+def qualify_boot_chain(ssh, profile, device, reference):
+    installation = profile.nand['installation']
+    chain = installation['boot_chain']
+    offset = chain['offset_bytes']
+    size = reference['size']
+    if not 0 < size <= chain['capacity_bytes']:
+        raise FlashError('reference boot image exceeds preserved chain')
+    digest = nand_readback(ssh, device, offset, size)
+    if digest == reference['sha256']:
+        return 'package-reference'
+    # 1A cold boot verified the stock chain and these fixed NAND read ranges.
+    ranges = {name: (slot['partition'], slot['offset_bytes'], slot['capacity_bytes'])
+              for name, slot in installation['slots'].items()}
+    if (profile.board_id == 'antminer-s9-xc7010-v1.3' and offset == 0
+            and chain['capacity_bytes'] == 0x400000 and ranges == {
+                'kernel': ('boot-area', 0x1100000, 0x800000),
+                'dtb': ('boot-area', 0x1020000, 0x20000),
+            }):
+        factory_digest = nand_readback(ssh, device, offset, chain['capacity_bytes'])
+        if factory_digest == '838294ad3c7a541d3855835f67c5ad891ee127690fcfb20b1345f9add3787086':
+            return 'v1.3-stock-2018-fixed-slots'
+    raise FlashError(
+        f'Загрузочная цепочка на /dev/{device} отличается от проверенных цепочек '
+        f'{profile.board_id}. Размер проверки: {size} байт. '
+        f"SHA-256 платы: {digest}. SHA-256 пакета: {reference['sha256']}."
+    )
+
 def journal(logfile,event,**data):
     path=Path(logfile);path.parent.mkdir(parents=True,exist_ok=True)
     with path.open('a') as f:f.write(json.dumps({'time':time.time(),'event':event,**data},sort_keys=True)+'\n')
@@ -86,9 +113,7 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
     log=log or Path('logs/stage14-flash.jsonl');data=firmware.verify(directory,profile);check_images(profile,directory,data)
     info=inspect(ssh);measured=qualify(profile,info)
     boot=Path(directory)/'boot-image.bin';m=measured['boot-area'];size=boot.stat().st_size
-    if size>profile.nand['installation']['boot_chain']['capacity_bytes']:raise FlashError('reference boot image exceeds preserved chain')
-    boot_hash=nand_readback(ssh,m['device'],0,size)
-    if boot_hash!=sha256_file(boot):raise FlashError('installed FSBL/FPGA/U-Boot does not match package compatibility reference')
+    boot_compatibility=qualify_boot_chain(ssh,profile,m['device'],{'size':size,'sha256':sha256_file(boot)})
     for slot in profile.nand['installation']['slots'].values():
         if not slot.get('preserve_existing'):continue
         image=Path(directory)/slot['artifact'];m=measured[slot['partition']]
@@ -97,7 +122,7 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
         if digest!=sha256_file(image):raise FlashError('required existing bootstrap slot mismatch; use a qualified RAM installer')
     live_layout=info.get('partition_layout','current')
     plan={'profile':profile.board_id,'variant':data['variant'],'root_partition':profile.nand['installation']['root_partition'],'storage_layout':data.get('storage_layout'),'slots':profile.nand['installation']['slots'],'boot_chain':'preserved','live_partition_layout':live_layout,'layout_transition_required':live_layout!='current','apply':apply}
-    journal(log,'preflight',plan=plan,inventory=info)
+    journal(log,'preflight',plan=plan,inventory=info,boot_compatibility=boot_compatibility)
     if not apply:return plan
     if live_layout!='current':raise FlashError('NAND map migration requires zynqflash install with the qualified UART RAM bootstrap; direct flash refuses the legacy MTD view')
     ssh.guard_write();enter_ram(ssh);info=require_ram(ssh);measured=qualify(profile,info)

@@ -23,7 +23,7 @@ from time import monotonic_ns
 from urllib.parse import parse_qs
 
 from . import backup, firmware
-from .engines.nand import check_images, flash, journal, nand_readback, require_ram, restore
+from .engines.nand import check_images, flash, journal, qualify_boot_chain, require_ram, restore
 from .hardware.detect import inspect, qualify
 from .manifest import sha256_file
 from .profile import BoardProfile
@@ -285,15 +285,7 @@ class Installer:
             raise ValueError("Unsupported installer MTD layout")
         if not verify_boot:
             return
-        device = measured["boot-area"]["device"]
-        size = self.boot["size"]
-        digest = nand_readback(self.board, device, 0, size)
-        if digest != self.boot["sha256"]:
-            raise ValueError(
-                f"Загрузочная цепочка на /dev/{device} отличается от проверенного профиля "
-                f"{self.profile.board_id}. Размер проверки: {size} байт. "
-                f"SHA-256 платы: {digest}. SHA-256 профиля: {self.boot['sha256']}."
-            )
+        qualify_boot_chain(self.board, self.profile, measured["boot-area"]["device"], self.boot)
 
     def perform(self, action, selection="", confirmation=""):
         if action not in {"verify", "backup", *CONFIRMATIONS}:
