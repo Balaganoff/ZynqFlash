@@ -23,7 +23,7 @@ from time import monotonic_ns
 from urllib.parse import parse_qs
 
 from . import backup, firmware
-from .engines.nand import check_images, flash, journal, require_ram, restore
+from .engines.nand import check_images, flash, journal, nand_readback, require_ram, restore
 from .hardware.detect import inspect, qualify
 from .manifest import sha256_file
 from .profile import BoardProfile
@@ -287,14 +287,12 @@ class Installer:
             return
         device = measured["boot-area"]["device"]
         size = self.boot["size"]
-        output = self.board.run(
-            f"nanddump -q --bb=skipbad -s 0 -l {size} /dev/{device} "
-            f"| head -c {size} | sha256sum", timeout=120)
-        if output.split()[0] != self.boot["sha256"]:
+        digest = nand_readback(self.board, device, 0, size)
+        if digest != self.boot["sha256"]:
             raise ValueError(
                 f"Загрузочная цепочка на /dev/{device} отличается от проверенного профиля "
                 f"{self.profile.board_id}. Размер проверки: {size} байт. "
-                f"SHA-256 платы: {output.split()[0]}. SHA-256 профиля: {self.boot['sha256']}."
+                f"SHA-256 платы: {digest}. SHA-256 профиля: {self.boot['sha256']}."
             )
 
     def perform(self, action, selection="", confirmation=""):

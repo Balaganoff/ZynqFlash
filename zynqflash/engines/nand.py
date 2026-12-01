@@ -13,6 +13,16 @@ from ..manifest import ManifestError,sha256_file
 class FlashError(RuntimeError):pass
 
 def q(s):return shlex.quote(str(s))
+
+def nand_readback(ssh, device, offset, size, *, timeout=120):
+    # Drain page padding so nanddump can report a failed read without SIGPIPE.
+    script = (f'set -e; set -o pipefail; nanddump -q --bb=skipbad -s {offset} -l {size} '
+              f'{q("/dev/" + device)} | {{ head -c {size} && cat >/dev/null; }} | sha256sum')
+    output = ssh.run(script, timeout=timeout).split()
+    if not output or not re.fullmatch(r'[0-9a-f]{64}', output[0]):
+        raise FlashError(f'NAND readback produced no SHA-256: /dev/{device}, offset {offset}, size {size}')
+    return output[0]
+
 def journal(logfile,event,**data):
     path=Path(logfile);path.parent.mkdir(parents=True,exist_ok=True)
     with path.open('a') as f:f.write(json.dumps({'time':time.time(),'event':event,**data},sort_keys=True)+'\n')
@@ -68,8 +78,8 @@ def write_slot(ssh,mtd,offset,image,remote):
     ssh.upload(image,remote)
     ssh.run(f'set -e; flash_erase /dev/{mtd["device"]} {offset} {blocks}; nandwrite -k -p -s {offset} /dev/{mtd["device"]} {q(remote)}',timeout=300,mutate=True)
     # nanddump rounds length to a page. Hash only input bytes, preserving exact size.
-    result=ssh.run(f'set -e; nanddump -q --bb=skipbad -s {offset} -l {size} /dev/{mtd["device"]} | head -c {size} | sha256sum',timeout=180)
-    if result.split()[0]!=sha256_file(Path(image)):raise FlashError('slot readback hash mismatch')
+    if nand_readback(ssh,mtd['device'],offset,size,timeout=180)!=sha256_file(Path(image)):
+        raise FlashError(f'slot readback hash mismatch: /dev/{mtd["device"]}, offset {offset}, size {size}')
 
 def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_tool=None,data_snapshot=None,
           allow_reformat=True,inherit_access=True,reset_data=False):
@@ -77,13 +87,13 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
     info=inspect(ssh);measured=qualify(profile,info)
     boot=Path(directory)/'boot-image.bin';m=measured['boot-area'];size=boot.stat().st_size
     if size>profile.nand['installation']['boot_chain']['capacity_bytes']:raise FlashError('reference boot image exceeds preserved chain')
-    boot_hash=ssh.run(f'nanddump -q --bb=skipbad -s 0 -l {size} /dev/{m["device"]} | head -c {size} | sha256sum',timeout=120).split()[0]
+    boot_hash=nand_readback(ssh,m['device'],0,size)
     if boot_hash!=sha256_file(boot):raise FlashError('installed FSBL/FPGA/U-Boot does not match package compatibility reference')
     for slot in profile.nand['installation']['slots'].values():
         if not slot.get('preserve_existing'):continue
         image=Path(directory)/slot['artifact'];m=measured[slot['partition']]
         off=slot['offset_bytes']-m['offset'];n=image.stat().st_size
-        digest=ssh.run(f'nanddump -q --bb=skipbad -s {off} -l {n} /dev/{m["device"]} | head -c {n} | sha256sum',timeout=120).split()[0]
+        digest=nand_readback(ssh,m['device'],off,n)
         if digest!=sha256_file(image):raise FlashError('required existing bootstrap slot mismatch; use a qualified RAM installer')
     live_layout=info.get('partition_layout','current')
     plan={'profile':profile.board_id,'variant':data['variant'],'root_partition':profile.nand['installation']['root_partition'],'storage_layout':data.get('storage_layout'),'slots':profile.nand['installation']['slots'],'boot_chain':'preserved','live_partition_layout':live_layout,'layout_transition_required':live_layout!='current','apply':apply}

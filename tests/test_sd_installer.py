@@ -4,6 +4,7 @@ from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -115,6 +116,20 @@ class CatalogTests(unittest.TestCase):
 
 
 class OfflineSafetyTests(unittest.TestCase):
+    def test_slot_readback_checks_nanddump_exit_and_excludes_padding(self):
+        board = Mock()
+        def execute(command, **kwargs):
+            return subprocess.run(
+                ["bash", "-c", f"nanddump() {{ printf abcPAD; return {code}; }}; {command}"],
+                check=True, text=True, capture_output=True,
+            ).stdout
+        board.run.side_effect = execute
+        code = 0
+        self.assertEqual(nand.nand_readback(board, "mtd0", 0, 3), hashlib.sha256(b"abc").hexdigest())
+        code = 1
+        with self.assertRaises(subprocess.CalledProcessError):
+            nand.nand_readback(board, "mtd0", 0, 3)
+
     def test_board_command_failure_includes_command_and_diagnostics(self):
         board = sd_installer.LocalBoard()
         result = Mock(returncode=1, stderr="ubidetach: resource busy", stdout="mount list")
@@ -176,7 +191,7 @@ class OfflineSafetyTests(unittest.TestCase):
                      "bad_block_maps": {"mtd1": {"bad_blocks": []}}}
             board = Mock()
             def execute(command, **kwargs):
-                if command.startswith("nanddump"):
+                if "nanddump -q" in command:
                     return hashlib.sha256(b"boot").hexdigest() + "  -\n"
                 return ""
             board.run.side_effect = execute
