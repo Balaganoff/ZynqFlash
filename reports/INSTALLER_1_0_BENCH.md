@@ -19,3 +19,5 @@ On 01 the first write reached both boot-slot readbacks. BusyBox `cp -a -n source
 4. For SSH, enter the UART service shell and run `passwd` to set the individual root password or `zynqflash-ssh-key` to register a public key. Connect with `ssh root@IP` from the local IPv4 subnet of `eth0`. On the SD installer credentials last for the current RAM session. A clean NAND installation starts with a locked password.
 
 On 2B the SD installer built at `c88dfd5` accepted both a password set with `passwd` and a public key. After a clean Minimal Linux installation and cold NAND boot without SD, both login methods passed again. In both environments a connection outside the `eth0` subnet received no SSH banner. The temporary credentials were removed after each test.
+
+On 01 the same SD build passed password and key login before a clean SDR installation. After cold NAND boot without SD, WebSDR and its admin page returned HTTP 200 without an ADC. The first SSH attempt timed out during startup; a retry verified password and key login. The user also confirmed the receiver page loaded.
