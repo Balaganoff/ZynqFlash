@@ -394,6 +394,7 @@ def uart(installer):
         print(f"\nZynqFlash Installer 1.0 | {installer.profile.board_id}")
         address = ipv4_address(installer.board)
         print(address or "Ожидается адрес IPv4")
+        print("UART: root без пароля. Пароль для SSH в локальной сети задаётся в пункте 7 командой zynqflash-ssh-password.")
         for number, (_, label) in enumerate(menu, 1):
             print(f"{number}. {label}")
         try:

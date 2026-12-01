@@ -7,7 +7,7 @@ mkdir -p "$output"
 args=(-C buildroot/upstream "O=$output" "BR2_EXTERNAL=$PWD/buildroot/external")
 make "${args[@]}" antminer_s9_xc7010_v1_3_linux_defconfig
 option() { printf '%s=y\n' "$@" >>"$output/.config"; }
-option BR2_PACKAGE_MTD_UBIUPDATEVOL BR2_PACKAGE_NTP
+option BR2_PACKAGE_MTD_UBIUPDATEVOL BR2_PACKAGE_NTP BR2_PACKAGE_DROPBEAR_DISABLE_REVERSEDNS
 case "$kind" in
     installer)
         sed -i '/^BR2_ROOTFS_OVERLAY=/d; /^BR2_ROOTFS_POST_FAKEROOT_SCRIPT=/d' "$output/.config"
