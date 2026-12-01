@@ -279,7 +279,15 @@ if [ ! -s "$d/websdr/websdr.json" ]; then
         echo 'SDR package is missing its default WebSDR configuration' >&2
         exit 1
     fi
-    cp -a -n "$r/etc/websdr/." "$d/websdr/"
+    # BusyBox cp -n skips an existing destination directory as a whole.
+    for entry in "$r/etc/websdr/"* "$r/etc/websdr/".[!.]* "$r/etc/websdr/"..?*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        cp -a -n "$entry" "$d/websdr/"
+    done
+    if [ ! -s "$d/websdr/websdr.json" ]; then
+        rm -f "$d/websdr/websdr.json"
+        cp -a "$r/etc/websdr/websdr.json" "$d/websdr/websdr.json"
+    fi
     test -s "$d/websdr/websdr.json"
 fi
 sync
