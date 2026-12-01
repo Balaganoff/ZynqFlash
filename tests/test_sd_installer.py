@@ -116,6 +116,17 @@ class CatalogTests(unittest.TestCase):
 
 
 class OfflineSafetyTests(unittest.TestCase):
+    def test_corrected_ecc_details_are_logged_without_changing_command_output(self):
+        board = sd_installer.LocalBoard()
+        with tempfile.TemporaryDirectory() as work:
+            board.diagnostics = Path(work) / "commands.stderr.log"
+            result = Mock(returncode=0, stdout="checksum", stderr="ECC: 1 corrected bitflip")
+            with patch.object(sd_installer.subprocess, "run", return_value=result):
+                self.assertEqual(board.run("nanddump"), "checksum")
+            self.assertIn(result.stderr, board.diagnostics.read_text(encoding="utf-8"))
+        row = {"event": "nand_health_checked", "corrected_bits": {"mtd0": 1, "mtd1": 2}, "ecc_failures": 0}
+        self.assertIn("ECC: 3", sd_installer.event_label(row))
+
     def test_stock_v13_boot_chain_requires_known_digest_and_fixed_slots(self):
         profile = sd_installer.BoardProfile.load(
             Path(sd_installer.__file__).with_name("data") / (sd_installer.BOARD + ".json"))

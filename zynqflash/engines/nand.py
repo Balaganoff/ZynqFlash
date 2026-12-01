@@ -144,7 +144,9 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
     if len(saved['bad_block_maps'][root_dev]['bad_blocks'])>int(profile.nand['installation'].get('ubi_bad_peb_reserve',40)):
         raise FlashError('root UBI bad blocks exceed the profile reserve')
     journal(log,'nand_health_checked',ecc_failures=0,
-            corrected_bits={dev:row.get('corrected_bits') for dev,row in post.items()},
+            corrected_bits={m['device']:max(0, post[m['device']]['corrected_bits']-m['corrected_bits'])
+                            for m in saved['inventory']['mtd'] if m.get('corrected_bits') is not None
+                            and post[m['device']].get('corrected_bits') is not None},
             bad_blocks={dev:len(row['bad_blocks']) for dev,row in saved['bad_block_maps'].items()})
     install=profile.nand['installation'];root=measured[install['root_partition']]
     from ..storage import validate_live_mtd

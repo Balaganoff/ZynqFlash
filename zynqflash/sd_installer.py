@@ -62,6 +62,14 @@ EVENT_LABELS = {
 }
 
 
+def event_label(row):
+    label = EVENT_LABELS[row["event"]]
+    if row["event"] == "nand_health_checked" and "corrected_bits" in row:
+        corrected = sum(count or 0 for count in row["corrected_bits"].values())
+        return f"{label}. Исправлено битов ECC: {corrected}. Неисправимых ошибок: {row['ecc_failures']}."
+    return label
+
+
 def v12_factory_profile(v12, fixed_slots):
     """V1.2 factory U-Boot uses fixed kernel/DTB slots like the V1.3 chain."""
     data = deepcopy(fixed_slots.data)
@@ -126,6 +134,17 @@ def verified_package(directory, row, profile, boot, scratch):
 class LocalBoard:
     """The transport interface used by the NAND engine, on the SD booted board."""
 
+    diagnostics = None
+
+    def record_stderr(self, script, stderr):
+        if self.diagnostics is not None and stderr:
+            try:
+                with self.diagnostics.open("a", encoding="utf-8") as log:
+                    log.write(f"$ {script.strip()}\n{stderr.rstrip()}\n")
+            except OSError:
+                # A diagnostic file must not interrupt a NAND transaction.
+                pass
+
     def guard_write(self):
         if Path("/run/zynqflash-state").read_text().strip() != "ZYNQFLASH_RAM_READY":
             raise ValueError("Missing installer RAM marker")
@@ -148,6 +167,7 @@ class LocalBoard:
             raise RuntimeError(
                 f"Команда платы превысила лимит {timeout} с\n{script.strip()}\n{stderr}\n{stdout}"
             ) from exc
+        self.record_stderr(script, result.stderr)
         if check and result.returncode:
             raise RuntimeError(
                 f"Команда платы завершилась с кодом {result.returncode}\n"
@@ -160,6 +180,7 @@ class LocalBoard:
         with Path(destination).open("xb") as out:
             result = subprocess.run(["/bin/sh", "-c", script], stdout=out, stderr=subprocess.PIPE,
                                     text=True, timeout=timeout)
+        self.record_stderr(script, result.stderr)
         if result.returncode:
             raise RuntimeError(
                 f"Чтение NAND завершилось с кодом {result.returncode}\n"
@@ -312,6 +333,7 @@ class Installer:
             (self.scratch / "last-transaction").write_text(key)
             journal(log, "operation_started", action=action)
             auditor = Path(__file__).with_name("resources") / "mtd-badblock-map.armv7"
+            self.board.diagnostics = state / "commands.stderr.log"
             try:
                 if action in FLASH_ACTIONS | {"backup"}:
                     geometry = self.profile.nand["geometry"]
@@ -351,6 +373,7 @@ class Installer:
                 (state / "error.txt").write_text(str(exc) + "\n")
                 raise
             finally:
+                self.board.diagnostics = None
                 for candidate in RUNTIME.glob("*"):
                     if candidate.is_symlink():
                         candidate.unlink()
@@ -394,7 +417,7 @@ def uart(installer):
         print(f"\nZynqFlash Installer 1.0 | {installer.profile.board_id}")
         address = ipv4_address(installer.board)
         print(address or "Ожидается адрес IPv4")
-        print("UART: root без пароля. Пароль для SSH в локальной сети задаётся в пункте 7 командой zynqflash-ssh-password.")
+        print("UART: root без пароля. Для входа по SSH из локальной сети задайте пароль в пункте 7 командой passwd.")
         for number, (_, label) in enumerate(menu, 1):
             print(f"{number}. {label}")
         try:
@@ -443,9 +466,11 @@ def uart(installer):
                 while not done.wait(2):
                     current = installer.progress()
                     if current != previous:
-                        events = current.splitlines()[1:]
-                        if events and events[-1] in EVENT_LABELS:
-                            print(EVENT_LABELS[events[-1]], flush=True)
+                        rows = installer.journal_events(current.splitlines()[0])
+                        start = len(previous.splitlines()) - 1 if previous.splitlines()[0] == current.splitlines()[0] else 0
+                        for row in rows[start:]:
+                            if row["event"] in EVENT_LABELS:
+                                print(event_label(row), flush=True)
                         previous = current
 
             thread = threading.Thread(target=monitor, daemon=True)
@@ -510,7 +535,7 @@ class WebHandler(BaseHTTPRequestHandler):
             rows = self.installer.journal_events(current) if current and current != job["previous"] else []
             events = [row["event"] for row in rows]
             phase = "write" if any(line in {"writing_nand", "reading_nand"} for line in events) else "check"
-            events = [EVENT_LABELS[row["event"]] + (f' · {row["size_bytes"]:,} байт' if "size_bytes" in row else "")
+            events = [event_label(row) + (f' · {row["size_bytes"]:,} байт' if "size_bytes" in row else "")
                       for row in rows if row["event"] in EVENT_LABELS]
             self.json({"id": job["id"], "state": job["state"], "message": job["message"],
                        "phase": phase, "events": events[-8:]})
