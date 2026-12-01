@@ -1,5 +1,6 @@
 #!/bin/sh
 stty sane 115200 clocal -crtscts
+printf '%s\n' 'SSH setup from the UART service shell: zynqflash-ssh-password or zynqflash-ssh-key'
 if [ -s /run/zynqflash-state ]; then
 	export PYTHONPATH=/usr/lib/zynqflash-installer
 	exec python3 -m zynqflash.sd_installer uart

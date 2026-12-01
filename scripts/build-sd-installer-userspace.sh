@@ -10,7 +10,7 @@ option() { printf '%s=y\n' "$@" >>"$output/.config"; }
 option BR2_PACKAGE_MTD_UBIUPDATEVOL BR2_PACKAGE_NTP
 case "$kind" in
     installer)
-        sed -i '/^BR2_ROOTFS_OVERLAY=/d; /^BR2_ROOTFS_POST_FAKEROOT_SCRIPT=/d; /^BR2_PACKAGE_DROPBEAR=/d' "$output/.config"
+        sed -i '/^BR2_ROOTFS_OVERLAY=/d; /^BR2_ROOTFS_POST_FAKEROOT_SCRIPT=/d' "$output/.config"
         option BR2_PACKAGE_PYTHON3 BR2_PACKAGE_PYTHON3_ZLIB BR2_PACKAGE_DTC BR2_PACKAGE_DTC_PROGRAMS
         option BR2_PACKAGE_AVAHI BR2_PACKAGE_AVAHI_DAEMON
         printf '%s\n' '# BR2_PACKAGE_AVAHI_AUTOIPD is not set' >>"$output/.config"
@@ -40,7 +40,10 @@ fi
 case "$kind" in
     installer)
         test -x "$output/target/usr/bin/python3"
+        test -x "$output/target/usr/sbin/dropbear"
         test -x "$output/target/usr/bin/fdtget"
+        "$output/host/bin/arm-buildroot-linux-gnueabihf-gcc" -Os -Wall -Wextra -Werror -s \
+            buildroot/external/board/zynqflash/sd-installer/local-ssh.c -o "$output/target/usr/bin/zynqflash-local-ssh"
         qemu-arm -cpu cortex-a9 -L "$output/target" -E "PYTHONHOME=$output/target/usr" \
             -E "PYTHONPATH=$PWD" "$output/target/usr/bin/python3" - <<'PY'
 import io

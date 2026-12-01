@@ -97,16 +97,25 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination, boa
         app = tree / "usr/lib/zynqflash-installer/zynqflash"
         shutil.copytree(source, app, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         assets = original_root / "buildroot/external/board/zynqflash/sd-installer"
+        if not (tree / "usr/bin/zynqflash-local-ssh").is_file() or not (tree / "usr/sbin/dropbear").is_file():
+            raise ValueError("Rebuild the installer userspace with subnet-scoped Dropbear")
         for name, output in (("prepare", "etc/init.d/S20installer"),
-                             ("web", "etc/init.d/S90installer-web"), ("console", "usr/bin/zynqflash-console")):
+                             ("web", "etc/init.d/S90installer-web"), ("console", "usr/bin/zynqflash-console"),
+                             ("ssh-inetd", "etc/init.d/S50dropbear"),
+                             ("ssh-password", "usr/bin/zynqflash-ssh-password")):
             shutil.copyfile(assets / name, tree / output)
             (tree / output).chmod(0o755)
+        key_helper = Path("usr/bin/zynqflash-ssh-key")
+        shutil.copyfile(assets.parent / "overlay" / key_helper, tree / key_helper)
+        (tree / key_helper).chmod(0o755)
         inittab = tree / "etc/inittab"
         text = inittab.read_text()
         text, replacements = re.subn(r"(?m)^ttyPS0::respawn:.*$", "ttyPS0::respawn:/usr/bin/zynqflash-console", text)
         if replacements != 1:
             raise ValueError("Expected one Buildroot UART getty entry")
         inittab.write_text(text)
+        shadow = tree / "etc/shadow"
+        shadow.write_text(re.sub(r"(?m)^root::", "root:*:", shadow.read_text()))
         (tree / "etc/network/interfaces").write_text("auto lo\niface lo inet loopback\nauto eth0\niface eth0 inet dhcp\n")
         (tree / "etc/hostname").write_text("zynqflash-installer\n")
         if (tree / "usr/sbin/avahi-daemon").is_file():

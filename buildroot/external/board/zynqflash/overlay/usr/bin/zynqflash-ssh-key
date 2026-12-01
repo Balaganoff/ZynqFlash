@@ -10,13 +10,18 @@ if ! printf '%s\n' "$key" | awk 'NF >= 2 && $1 ~ /^(ssh-ed25519|ssh-rsa|ecdsa-sh
     printf '%s\n' 'Invalid OpenSSH public key.' >&2
     exit 1
 fi
-awk '$2 == "/data" && $3 == "ubifs" { ok=1 } END { exit !ok }' /proc/mounts
-directory=/data/config/zynqflash/ssh
+case "$(cat /run/zynqflash-state 2>/dev/null || true)" in
+    ZYNQFLASH_RAM_READY) directory=/root/.ssh ;;
+    *)
+        awk '$2 == "/data" && $3 == "ubifs" { ok=1 } END { exit !ok }' /proc/mounts
+        directory=/data/config/zynqflash/ssh
+        ;;
+esac
 umask 077
 mkdir -p "$directory"
 keys=$directory/authorized_keys
 touch "$keys"
 grep -Fqx -- "$key" "$keys" || printf '%s\n' "$key" >>"$keys"
-/etc/init.d/S12ssh-authorized-keys reload
+if [ "$directory" != /root/.ssh ]; then /etc/init.d/S12ssh-authorized-keys reload; fi
 printf '%s\n' 'SSH public key saved. Connect with ssh root@<IPv4>.'
 ip -4 -o addr show dev eth0

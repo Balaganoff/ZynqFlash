@@ -330,6 +330,13 @@ ln -s /data/config/zynqflash "$r/etc/zynqflash/user"
         else:script+='''
 [ ! -d /etc/zynqflash/user ] || cp -a /etc/zynqflash/user "$r/etc/zynqflash/"
 '''
+        if not inherit_access and ssh.run('test ! -x /usr/bin/zynqflash-local-ssh || echo enabled').strip()=='enabled':
+            script+='''
+test -x "$r/usr/sbin/dropbear"
+cp -p /usr/bin/zynqflash-local-ssh /usr/bin/zynqflash-ssh-password /usr/bin/zynqflash-ssh-key "$r/usr/bin/"
+cp -p /etc/init.d/S50dropbear "$r/etc/init.d/S50dropbear"
+sed -i 's/^root::/root:*:/' "$r/etc/shadow"
+'''
         script+='''
 sync
 cat "$r/etc/zynqflash/installation.json"

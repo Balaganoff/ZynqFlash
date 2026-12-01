@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+pid=/run/zynqflash-ssh-inetd.pid
+config=/run/zynqflash-ssh-inetd.conf
+
+case "${1:-}" in
+    start)
+        mkdir -p /var/run/dropbear /etc/dropbear
+        printf '%s\n' '22 stream tcp nowait root /usr/bin/zynqflash-local-ssh zynqflash-local-ssh' >"$config"
+        start-stop-daemon -S -b -m -p "$pid" -x /bin/busybox -- inetd -f "$config"
+        ;;
+    stop)
+        start-stop-daemon -K -p "$pid" -x /bin/busybox
+        rm -f "$pid"
+        ;;
+    restart)
+        "$0" stop
+        "$0" start
+        ;;
+    *) exit 2 ;;
+esac
