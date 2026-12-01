@@ -1,0 +1,21 @@
+# ZynqFlash Installer 1.0 bench results
+
+| Board | Observed boot and NAND | Physical result |
+|---|---|---|
+| 00 | V1.3, 512 MiB, AD9226 | Earlier NAND SDR acceptance confirmed audio, FT8, waterfall and attenuator. |
+| 01 | V1.2, 1 GiB, no ADC | SDR installed and verified. Cold NAND boot without SD reached UART root. WebSDR and admin returned HTTP 200. |
+| 1A | V1.3, stock 2018 U-Boot, 512 MiB SD profile, 496 MiB exposed by NAND U-Boot | Minimal Linux installed and verified. Cold NAND boot without SD reached UART root and DHCP. |
+| 2B | Same boot fingerprint, fixed offsets and NAND geometry as 1A | Minimal Linux installed and verified. Cold NAND boot without SD reached UART root and DHCP. |
+
+1A and 2B report Micron MT29F2G08ABAEAWP (2c:da), 256 MiB SLC, 128 KiB eraseblocks, 2 KiB pages, 64 byte OOB and 4-bit ECC per 512 bytes. The stock boot chain was preserved. Cold NAND boot read the kernel at `0x1100000` and DTB at `0x1020000`. The two boards shared a checked boot-chain fingerprint. DDR chip markings were not inspected.
+
+On 01 the first write reached both boot-slot readbacks. BusyBox `cp -a -n source/. destination/` skipped an existing directory and left the SDR configuration unpopulated. The automatic rollback passed readback. A repeat with per-entry copying completed and booted.
+
+## Boot and SSH
+
+1. Decompress the universal `.img.gz` and write the resulting disk image to the installer SD. Verify its SHA-256 against the supplied checksum for the compressed file before decompressing.
+2. With the board powered off, insert SD, set the jumper to SD and start the board. Use the installer web page or UART at 115200 8N1.
+3. Before erasing NAND, check the selected firmware and save any needed backups. After NAND verification succeeds, power off, remove SD, set the jumper to NAND and power on.
+4. For SSH, enter the UART service shell and run `zynqflash-ssh-password` to set the individual root password or `zynqflash-ssh-key` to register a public key. Connect with `ssh root@IP` from the local IPv4 subnet of `eth0`. On the SD installer credentials last for the current RAM session. A clean NAND installation starts with a locked password.
+
+The password and public-key paths were exercised on 2B using a temporary subnet-scoped listener in the installed NAND system. The temporary credentials were removed after the test. The complete SD boot and clean installation with this SSH service require a separate validation run.
