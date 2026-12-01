@@ -231,10 +231,22 @@ sync
         if digest!=row['sha256']:raise FlashError('UBIFS logical volume readback hash mismatch')
         journal(log,'ubifs_readback_ok',sha256=digest)
         # Preserve access and user configuration separately from immutable package inputs.
-        script='''set -e
-mkdir -p /mnt/zynqflash-root
-mount -t ubifs ubi0:rootfs /mnt/zynqflash-root
+        journal(log,'finalizing_installation')
+        script='''set -ex
 r=/mnt/zynqflash-root
+d=/mnt/zynqflash-data
+root_mounted=
+data_mounted=
+cleanup() {
+    rc=$?
+    if [ -n "$data_mounted" ]; then umount "$d" || true; fi
+    if [ -n "$root_mounted" ]; then umount "$r" || true; fi
+    exit "$rc"
+}
+trap cleanup EXIT
+mkdir -p /mnt/zynqflash-root
+mount -t ubifs ubi0:rootfs "$r"
+root_mounted=1
 '''
         if inherit_access:script+='''
 mkdir -p "$r/etc/dropbear" "$r/root/.ssh" "$r/etc/zynqflash"
@@ -248,22 +260,21 @@ cp /etc/network/interfaces "$r/etc/network/interfaces"
 if [ -d /etc/websdr ]; then cp -a /etc/websdr/. "$r/etc/websdr/"; fi
 '''
         if data_volume and data['variant']=='sdr':script+='''
-d=/mnt/zynqflash-data
 mkdir -p "$d"
 mount -t ubifs ubi0:data "$d"
-trap 'umount "$d"; umount "$r"' EXIT
+data_mounted=1
 mkdir -p "$d/websdr"
 if [ ! -s "$d/websdr/websdr.json" ]; then
     if [ -L "$r/etc/websdr" ] || [ ! -s "$r/etc/websdr/websdr.json" ]; then
         echo 'SDR package is missing its default WebSDR configuration' >&2
         exit 1
     fi
-    cp -an "$r/etc/websdr/." "$d/websdr/"
+    cp -a -n "$r/etc/websdr/." "$d/websdr/"
     test -s "$d/websdr/websdr.json"
 fi
 sync
 umount "$d"
-trap - EXIT
+data_mounted=
 '''
         if data_volume:script+='''
 mkdir -p "$r/etc/init.d"
@@ -280,9 +291,13 @@ ln -s /data/config/zynqflash "$r/etc/zynqflash/user"
 sync
 cat "$r/etc/zynqflash/installation.json"
 umount "$r"
+root_mounted=
 ubidetach /dev/ubi_ctrl -d 0
 '''
-        ssh.run(script,timeout=120,mutate=True)
+        try:
+            ssh.run(script,timeout=120,mutate=True)
+        except Exception as exc:
+            raise FlashError('Не удалось завершить настройку NAND после проверки записи: '+str(exc)) from exc
         journal(log,'installation_verified',variant=data['variant'])
         return {**plan,'backup':str(backup_dir),'verified':True}
     except Exception as exc:

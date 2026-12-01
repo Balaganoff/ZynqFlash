@@ -44,7 +44,6 @@ CONFIRMATIONS = {
 FLASH_ACTIONS = {"install", "reinitialize", "restore"}
 
 EVENT_LABELS = {
-    "operation_started": "Проверяем выбранное действие",
     "preflight": "Проверяем образ и совместимость платы",
     "nand_health_checked": "Проверены NAND и коррекция ошибок",
     "backup_verified": "Резервная копия проверена",
@@ -54,6 +53,7 @@ EVENT_LABELS = {
     "root_volume_updated": "Системный том обновлён",
     "ubifs_readback_ok": "Содержимое системного тома сверено",
     "slot_readback_ok": "Загрузочный компонент записан и сверён",
+    "finalizing_installation": "Настраиваем установленную систему и закрываем тома NAND",
     "installation_verified": "Запись NAND проверена",
     "recovery_readback_verified": "Восстановленная NAND проверена",
     "flash_failed": "Ошибка записи NAND",
@@ -140,14 +140,31 @@ class LocalBoard:
     def run(self, script, *, timeout=60, mutate=False, check=True):
         if mutate:
             self.guard_write()
-        result = subprocess.run(["/bin/sh", "-c", script], capture_output=True, text=True, timeout=timeout)
+        try:
+            result = subprocess.run(["/bin/sh", "-c", script], capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            stderr = (exc.stderr or b"").decode(errors="replace")[-1800:]
+            stdout = (exc.stdout or b"").decode(errors="replace")[-800:]
+            raise RuntimeError(
+                f"Команда платы превысила лимит {timeout} с\n{script.strip()}\n{stderr}\n{stdout}"
+            ) from exc
         if check and result.returncode:
-            raise RuntimeError(f"Board command failed ({result.returncode}): {result.stderr.strip()} {result.stdout[-800:]}")
+            raise RuntimeError(
+                f"Команда платы завершилась с кодом {result.returncode}\n"
+                f"{script.strip()}\n"
+                f"{result.stderr.strip()[-1800:]}\n{result.stdout.strip()[-800:]}"
+            )
         return result.stdout
 
     def download(self, script, destination, *, timeout=1800):
         with Path(destination).open("xb") as out:
-            subprocess.run(["/bin/sh", "-c", script], stdout=out, timeout=timeout, check=True)
+            result = subprocess.run(["/bin/sh", "-c", script], stdout=out, stderr=subprocess.PIPE,
+                                    text=True, timeout=timeout)
+        if result.returncode:
+            raise RuntimeError(
+                f"Чтение NAND завершилось с кодом {result.returncode}\n"
+                f"{script.strip()}\n{result.stderr.strip()[-1800:]}"
+            )
 
     def upload(self, source, destination):
         self.guard_write()
@@ -274,7 +291,11 @@ class Installer:
             f"nanddump -q --bb=skipbad -s 0 -l {size} /dev/{device} "
             f"| head -c {size} | sha256sum", timeout=120)
         if output.split()[0] != self.boot["sha256"]:
-            raise ValueError("Installed FSBL/FPGA/U-Boot differs from the package reference")
+            raise ValueError(
+                f"Загрузочная цепочка на /dev/{device} отличается от проверенного профиля "
+                f"{self.profile.board_id}. Размер проверки: {size} байт. "
+                f"SHA-256 платы: {output.split()[0]}. SHA-256 профиля: {self.boot['sha256']}."
+            )
 
     def perform(self, action, selection="", confirmation=""):
         if action not in {"verify", "backup", *CONFIRMATIONS}:
@@ -367,16 +388,21 @@ class Installer:
         return [json.loads(line) for line in path.read_text().splitlines(keepends=True) if line.endswith("\n")]
 
 
+def ipv4_address(board):
+    match = re.search(r"\binet ([^/\s]+)", board.run("ip -4 -o addr show dev eth0", check=False))
+    return match[1] if match else ""
+
+
 def uart(installer):
     menu = (
         ("reinitialize", "Установить прошивку"), ("backup", "Создать резервную копию"),
         ("restore", "Восстановить резервную копию"), ("delete", "Удалить выбранную копию"),
         ("delete-all", "Удалить все копии"), ("progress", "Состояние устройства"),
-        ("shell", "Сервисная консоль root"),
+        ("shell", "Сервисная консоль root. Возврат в меню — exit"),
     )
     while True:
         print(f"\nZynqFlash Installer 1.0 | {installer.profile.board_id}")
-        address = installer.board.run("ip -4 -o addr show dev eth0", check=False).strip()
+        address = ipv4_address(installer.board)
         print(address or "Ожидается адрес IPv4")
         for number, (_, label) in enumerate(menu, 1):
             print(f"{number}. {label}")
@@ -414,7 +440,7 @@ def uart(installer):
                 warning = ("Система и пользовательские данные в NAND будут заменены."
                            if action in {"reinitialize", "restore"} else "Копии будут удалены с карты.")
                 print(warning)
-                if input("Введите ДА для подтверждения: ").strip().upper() not in {"ДА", "YES"}:
+                if input("Подтвердить? [y/N]: ").strip().lower() != "y":
                     print("Отменено")
                     continue
             print("Операция началась. Оставьте питание и SD подключёнными.", flush=True)
@@ -521,8 +547,7 @@ class WebHandler(BaseHTTPRequestHandler):
                           for key, row in installer.images.items())
         copies = "".join(f'<option value="{key}">{escape(installer.backup_label(key))}</option>'
                          for key in installer.backups())
-        address = re.search(r"\binet (\S+)", installer.board.run("ip -4 -o addr show dev eth0", check=False))
-        ipv4 = address[1].split("/")[0] if address else "Ожидается DHCP"
+        ipv4 = ipv4_address(installer.board) or "Ожидается DHCP"
         board = installer.profile.board_id.rsplit("-", 1)[1].upper()
         memory = "1 ГиБ" if board == "V1.2" else "512 МиБ"
         free = shutil.disk_usage(installer.media).free // 1024**2

@@ -115,6 +115,23 @@ class CatalogTests(unittest.TestCase):
 
 
 class OfflineSafetyTests(unittest.TestCase):
+    def test_board_command_failure_includes_command_and_diagnostics(self):
+        board = sd_installer.LocalBoard()
+        result = Mock(returncode=1, stderr="ubidetach: resource busy", stdout="mount list")
+        with patch.object(sd_installer.subprocess, "run", return_value=result):
+            with self.assertRaises(RuntimeError) as error:
+                board.run("ubidetach /dev/ubi_ctrl -d 0")
+        message = str(error.exception)
+        for field in ("1", "ubidetach /dev/ubi_ctrl -d 0", "resource busy", "mount list"):
+            self.assertIn(field, message)
+
+    def test_ipv4_address_omits_interface_and_prefix(self):
+        board = Mock()
+        board.run.return_value = "2: eth0    inet 192.168.2.25/24 scope global eth0\n"
+        self.assertEqual(sd_installer.ipv4_address(board), "192.168.2.25")
+        board.run.return_value = ""
+        self.assertEqual(sd_installer.ipv4_address(board), "")
+
     def test_detect_profile_requires_matching_ram_and_nand(self):
         v12, v13 = (sd_installer.BoardProfile.load(
             Path(sd_installer.__file__).with_name("data") / (board_id + ".json"))
