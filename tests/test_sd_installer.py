@@ -168,6 +168,21 @@ class OfflineSafetyTests(unittest.TestCase):
                 nand.qualify_boot_chain(Mock(), profile, "mtd0", reference)
             self.assertEqual(readback.call_count, 1)
 
+    def test_legacy_v12_boot_chain_requires_known_digest_and_preserved_script(self):
+        profile = sd_installer.BoardProfile.load(
+            Path(sd_installer.__file__).with_name('data') / 'antminer-s9-xc7010-v1.2.json')
+        reference = {'size': 0x400000, 'sha256': '0' * 64}
+        legacy = 'e7ddbc312be323e632b068c2e03ff909abf0c22907fa7e62cd6c994e80c4079c'
+        with patch.object(nand, 'nand_readback', return_value=legacy):
+            self.assertEqual(nand.qualify_boot_chain(Mock(), profile, 'mtd0', reference),
+                             'v1.2-legacy-sdr-ubifs-script')
+            profile.nand['installation']['slots']['boot-script']['preserve_existing'] = False
+            with self.assertRaises(nand.FlashError):
+                nand.qualify_boot_chain(Mock(), profile, 'mtd0', reference)
+        with patch.object(nand, 'nand_readback', return_value='1' * 64):
+            with self.assertRaises(nand.FlashError):
+                nand.qualify_boot_chain(Mock(), profile, 'mtd0', reference)
+
     def test_slot_readback_checks_nanddump_exit_and_excludes_padding(self):
         board = Mock()
         def execute(command, **kwargs):

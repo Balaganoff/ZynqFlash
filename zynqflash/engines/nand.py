@@ -36,6 +36,14 @@ def qualify_boot_chain(ssh, profile, device, reference):
     # 1A cold boot verified the stock chain and these fixed NAND read ranges.
     ranges = {name: (slot['partition'], slot['offset_bytes'], slot['capacity_bytes'])
               for name, slot in installation['slots'].items()}
+    # 4D cold boot reads this script and loads both Linux files from rootfs.
+    # flash() separately verifies the preserved script against the package.
+    if (profile.board_id == 'antminer-s9-xc7010-v1.2' and offset == 0
+            and size == chain['capacity_bytes'] == 0x400000
+            and ranges == {'boot-script': ('boot-area', 0x9c0000, 0x40000)}
+            and installation['slots']['boot-script'].get('preserve_existing')
+            and digest == 'e7ddbc312be323e632b068c2e03ff909abf0c22907fa7e62cd6c994e80c4079c'):
+        return 'v1.2-legacy-sdr-ubifs-script'
     if (profile.board_id == 'antminer-s9-xc7010-v1.3' and offset == 0
             and chain['capacity_bytes'] == 0x400000 and ranges == {
                 'kernel': ('boot-area', 0x1100000, 0x800000),
