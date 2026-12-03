@@ -14,6 +14,34 @@ from zynqflash import sd_installer
 from zynqflash.engines import nand
 
 
+class LayoutSelectionTests(unittest.TestCase):
+    def test_verified_ubifs_boot_requests_one_reboot(self):
+        with tempfile.TemporaryDirectory() as work:
+            media = Path(work)
+            catalog = media / "images" / sd_installer.SUPPORTED_BOARDS[0] / "legacy-ubifs"
+            catalog.mkdir(parents=True)
+            fat = media / "fat"
+            fat.mkdir()
+            (fat / "installer-V1.2-UBIFS.itb").touch()
+            profile = Mock(board_id=sd_installer.SUPPORTED_BOARDS[0],
+                           data={"boot": {"kernel_format": "uImage"}})
+            with (patch.object(sd_installer, "MEDIA", media),
+                  patch.object(sd_installer, "SD_BOOT_MOUNT", fat),
+                  patch.object(sd_installer.Installer, "detect_profile", return_value=profile),
+                  patch.object(sd_installer, "inspect", return_value={}),
+                  patch.object(sd_installer, "qualify", return_value={"boot-area": {"device": "mtd0"}}),
+                  patch.object(sd_installer, "nand_readback", side_effect=[
+                      nand.LEGACY_V12_CHAIN_SHA256, nand.LEGACY_V12_SCRIPT_SHA256,
+                      nand.LEGACY_V12_CHAIN_SHA256, nand.LEGACY_V12_SCRIPT_SHA256]),
+                  patch.object(sd_installer.subprocess, "run")):
+                marker = fat / "ZFUBIFS.FLG"
+                self.assertTrue(sd_installer.select_sd_layout())
+                self.assertEqual(marker.read_bytes(), b"ZFBS")
+                profile.data["boot"]["kernel_format"] = "zImage"
+                self.assertFalse(sd_installer.select_sd_layout())
+                self.assertFalse(marker.exists())
+
+
 class ProgressTests(unittest.TestCase):
     def test_backup_counters_and_independent_overall_progress(self):
         rows = [{"event": "checking_board"}]

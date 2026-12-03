@@ -12,5 +12,16 @@ if [ ! -r /media/installer/images/catalog.json ]; then
 	set -- /media/installer/images/antminer-s9-xc7010-v1.*/catalog.json
 	test -r "$1"
 fi
+if [ -d /media/installer/images/antminer-s9-xc7010-v1.2/legacy-ubifs ]; then
+	rc=0
+	PYTHONPATH=/usr/lib/zynqflash-installer python3 -m zynqflash.sd_installer select-layout || rc=$?
+	if [ "$rc" -eq 10 ]; then
+		echo 'ZynqFlash: NAND boot layout verified; restarting with matching SD configuration'
+		sync
+		reboot -f
+		exit 1
+	fi
+	test "$rc" -eq 0
+fi
 printf '%s\n' ZYNQFLASH_RAM_READY >/run/zynqflash-state
 dmesg -n 4

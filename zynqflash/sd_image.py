@@ -202,8 +202,8 @@ if dcache off && mw.l 0x04000004 0x19e7ad29 1 && mw.l 0x04000008 0x2d86e652 1 &&
   if cmp.l 0x24000000 0x04000008 1; then
     if cmp.l 0x04000000 0x04000004 1; then
       setenv zf_installer installer-V1.2.itb
-      if nand read 0x04000000 0x9c0000 0x800; then
-        if crc32 0x04000000 0x27f 0x04000800 && mw.l 0x04000804 0x8f4aa3a8 1 && cmp.l 0x04000800 0x04000804 1; then
+      if fatload mmc 0:1 0x04000000 ZFUBIFS.FLG 4; then
+        if mw.l 0x04000004 0x5342465a 1 && cmp.l 0x04000000 0x04000004 1; then
           setenv zf_installer installer-V1.2-UBIFS.itb
         fi
       fi

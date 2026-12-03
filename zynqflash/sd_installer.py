@@ -36,6 +36,7 @@ BOARD = "antminer-s9-xc7010-v1.3"
 SUPPORTED_BOARDS = ("antminer-s9-xc7010-v1.2", BOARD)
 MEDIA = Path("/media/installer")
 RUNTIME = Path("/run/zynqflash")
+SD_BOOT_MOUNT = Path("/run/zynqflash-sd-boot")
 IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 CONFIRMATIONS = {
@@ -117,6 +118,46 @@ def v12_factory_profile(v12, fixed_slots):
     profile = replace(v12, data=data)
     profile.validate()
     return profile
+
+
+def v12_uses_ubifs_boot(board, boot_device):
+    if nand_readback(board, boot_device, 0, 0x400000) != LEGACY_V12_CHAIN_SHA256:
+        return False
+    script = nand_readback(board, boot_device, 0x9c0000, LEGACY_V12_SCRIPT_SIZE)
+    if script != LEGACY_V12_SCRIPT_SHA256:
+        raise ValueError("Сценарий загрузки V1.2 на NAND отличается от проверенного")
+    return True
+
+
+def select_sd_layout():
+    board = LocalBoard()
+    inventory = inspect(board)
+    profile = Installer.detect_profile(inventory)
+    legacy_catalog = MEDIA / "images" / SUPPORTED_BOARDS[0] / "legacy-ubifs"
+    if profile.board_id != SUPPORTED_BOARDS[0] or not legacy_catalog.is_dir():
+        return False
+    boot_device = qualify(profile, inventory.copy())["boot-area"]["device"]
+    use_ubifs = v12_uses_ubifs_boot(board, boot_device)
+    current_ubifs = profile.data["boot"]["kernel_format"] == "zImage"
+    if not current_ubifs and not use_ubifs:
+        return False
+
+    # U-Boot on the common SD chain only probes DDR. A one-shot FAT flag
+    # lets it load the other FIT after Linux has identified the NAND chain.
+    mountpoint = SD_BOOT_MOUNT
+    mountpoint.mkdir(exist_ok=True)
+    subprocess.run(["mount", "-t", "vfat", "-o", "nosuid,nodev,noexec",
+                    "/dev/mmcblk0p1", mountpoint], check=True)
+    try:
+        marker = mountpoint / "ZFUBIFS.FLG"
+        if current_ubifs:
+            marker.unlink(missing_ok=True)
+        else:
+            (mountpoint / "installer-V1.2-UBIFS.itb").stat()
+            marker.write_bytes(b"ZFBS")
+    finally:
+        subprocess.run(["umount", mountpoint], check=True)
+    return current_ubifs != use_ubifs
 
 
 def load_catalog(directory, board=BOARD):
@@ -326,10 +367,7 @@ class Installer:
             self.catalog_dir = profile_catalog
         if self.profile.board_id == SUPPORTED_BOARDS[0] and self.profile.data['boot']['kernel_format'] == 'zImage':
             boot = qualify(self.profile, inventory.copy())['boot-area']['device']
-            if nand_readback(self.board, boot, 0, 0x400000) == LEGACY_V12_CHAIN_SHA256:
-                script = nand_readback(self.board, boot, 0x9c0000, LEGACY_V12_SCRIPT_SIZE)
-                if script != LEGACY_V12_SCRIPT_SHA256:
-                    raise ValueError('Сценарий загрузки V1.2 на NAND отличается от проверенного')
+            if v12_uses_ubifs_boot(self.board, boot):
                 legacy_catalog = self.catalog_dir / 'legacy-ubifs'
                 if not legacy_catalog.is_dir():
                     raise ValueError('На SD отсутствуют пакеты для загрузки V1.2 из UBIFS')
@@ -783,8 +821,12 @@ class WebHandler(BaseHTTPRequestHandler):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("frontend", choices=("uart", "web"))
+    parser.add_argument("frontend", choices=("uart", "web", "select-layout"))
     args = parser.parse_args()
+    if args.frontend == "select-layout":
+        if select_sd_layout():
+            sys.exit(10)
+        return
     tempfile.tempdir = str(MEDIA / "work")
     installer = Installer()
     if args.frontend == "uart":
