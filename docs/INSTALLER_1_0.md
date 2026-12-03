@@ -27,6 +27,8 @@ The baseline on an experimental 1 GiB SDR board showed 1,776 physical eraseblock
 
 On that baseline, /var/run, /var/lock and /var/spool resolved into RAM. The NTP configuration had no drift-file directive. The cron start marker and seedrng state existed on the root filesystem. A search under /data and /var/lib found no SQLite database on the idle SDR profile. This is a path inventory and does not establish the write behaviour of optional workloads.
 
+After the final SDR payload booted from NAND on the same board, a 60-second idle run showed 1,776 physical eraseblocks and an aggregate erase count of 51,709 at both endpoints. The absolute counts differ because NAND was rewritten between the tests. Both idle intervals had zero erases. UART confirmed distinct RAM mounts for logs and cache and noatime on both NAND volumes. The counters do not quantify a reduction in NAND page writes.
+
 ## Assembly
 
 Run **scripts/build-sd-installer-image.sh ARTIFACTS BOARD_INPUTS OUTPUT universal** on Linux or WSL2. The GitHub workflow builds the userspace and kernel and accepts the separately supplied private board inputs. Test copies, private access files and host keys belong only to the physical card.
