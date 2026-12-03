@@ -6,6 +6,11 @@ on:
       - '.github/workflows/sd-installer.yml'
       - 'scripts/build-sd-installer*'
       - 'zynqflash/sd_*'
+      - 'zynqflash/backup.py'
+      - 'zynqflash/builder.py'
+      - 'zynqflash/hardware/detect.py'
+      - 'zynqflash/manifest.py'
+      - 'zynqflash/resources/installer.*'
       - 'zynqflash/engines/**'
       - 'buildroot/external/**'
   workflow_dispatch:
