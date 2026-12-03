@@ -13,6 +13,16 @@ let job = "";
 let busy = false;
 let requestPending = false;
 
+function confirmOperation(message) {
+  const dialog = byId("confirmation");
+  byId("confirmation-message").textContent = message;
+  dialog.returnValue = "no";
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "yes"), {once: true});
+    dialog.showModal();
+  });
+}
+
 function setBusy(value) {
   busy = value;
   buttons.forEach((button) => { button.disabled = busy; });
@@ -80,7 +90,8 @@ for (const button of buttons) {
       byId("result").textContent = "Сначала выберите резервную копию";
       return;
     }
-    if (confirmations[action] && !window.confirm(confirmations[action]())) return;
+    if (confirmations[action] && !(await confirmOperation(confirmations[action]()))) return;
+    if (busy) return;
     setBusy(true);
     requestPending = true;
     byId("result").textContent = "";
