@@ -8,6 +8,8 @@ The API reports actual bytes for the package hash, NAND backup, backup verificat
 
 The transaction directory on SD contains JSONL, command diagnostics and errors. The filesystem lock is shared by the independent web and UART processes. Reinitialization runs from a detached RAM root. It does not attach the abandoned UBI image before formatting. The old mixed-image-sequence warning is consistent with that previously attempted attach. A warning on the newly formatted image would be a separate failure and is not suppressed.
 
+The earlier 2B and 01 traces both report a conflicting erase-counter header at PEB 1152. In the 2B trace it carries sequence 345759260 while attach expects 1113221046. The valid UBI magic and VID/data offsets in the header identify old UBI metadata, and the warning occurs before the installer announces programming. This locates the failure in the preliminary attach. The trace alone cannot establish which previous writer left that header.
+
 ## Persistent and volatile storage
 
 | Paths or services | Storage policy |
@@ -22,6 +24,8 @@ The transaction directory on SD contains JSONL, command diagnostics and errors. 
 The initial configuration copy skips symlinks already pointing into /data and copies only missing entries. No periodic configuration migration is introduced. SQLite and application-specific histories require workload evidence before changing their durability or journal mode.
 
 The baseline on an experimental 1 GiB SDR board showed 1,776 physical eraseblocks and an aggregate erase count of 49,908 both before and after a 60-second idle interval. This counter measures erase cycles and does not establish a page write rate. Repeat this measurement on the same board after booting the final package.
+
+On that baseline, /var/run, /var/lock and /var/spool resolved into RAM. The NTP configuration had no drift-file directive. The cron start marker and seedrng state existed on the root filesystem. A search under /data and /var/lib found no SQLite database on the idle SDR profile. This is a path inventory and does not establish the write behaviour of optional workloads.
 
 ## Assembly
 
