@@ -26,6 +26,8 @@ from urllib.parse import parse_qs
 
 from . import backup, firmware
 from .engines.nand import check_images, flash, journal, qualify_boot_chain, require_ram, restore
+from .engines.nand import (LEGACY_V12_CHAIN_SHA256, LEGACY_V12_SCRIPT_SHA256,
+                           LEGACY_V12_SCRIPT_SIZE, nand_readback)
 from .hardware.detect import inspect, qualify
 from .manifest import sha256_file
 from .profile import BoardProfile
@@ -322,6 +324,15 @@ class Installer:
         profile_catalog = self.catalog_dir / self.profile.board_id
         if profile_catalog.is_dir():
             self.catalog_dir = profile_catalog
+        if self.profile.board_id == SUPPORTED_BOARDS[0] and self.profile.data['boot']['kernel_format'] == 'zImage':
+            boot = qualify(self.profile, inventory.copy())['boot-area']['device']
+            if nand_readback(self.board, boot, 0, 0x400000) == LEGACY_V12_CHAIN_SHA256:
+                script = nand_readback(self.board, boot, 0x9c0000, LEGACY_V12_SCRIPT_SIZE)
+                if script != LEGACY_V12_SCRIPT_SHA256:
+                    raise ValueError('Сценарий загрузки V1.2 на NAND отличается от проверенного')
+                legacy_catalog = self.catalog_dir / 'legacy-ubifs'
+                if legacy_catalog.is_dir():
+                    self.catalog_dir = legacy_catalog
         self.boot, self.images = load_catalog(self.catalog_dir, self.profile.board_id)
         self.scratch = self.media / "work"
         self.records = self.media / "transactions"

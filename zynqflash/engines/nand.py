@@ -12,6 +12,10 @@ from ..manifest import ManifestError,sha256_file
 
 class FlashError(RuntimeError):pass
 
+LEGACY_V12_CHAIN_SHA256 = 'e7ddbc312be323e632b068c2e03ff909abf0c22907fa7e62cd6c994e80c4079c'
+LEGACY_V12_SCRIPT_SHA256 = 'a64fdad192c0b57d595e2f513120fb7ac501930f35011eabb1e3b010157983d0'
+LEGACY_V12_SCRIPT_SIZE = 639
+
 def q(s):return shlex.quote(str(s))
 
 def nand_readback(ssh, device, offset, size, *, timeout=120):
@@ -42,7 +46,7 @@ def qualify_boot_chain(ssh, profile, device, reference):
             and size == chain['capacity_bytes'] == 0x400000
             and ranges == {'boot-script': ('boot-area', 0x9c0000, 0x40000)}
             and installation['slots']['boot-script'].get('preserve_existing')
-            and digest == 'e7ddbc312be323e632b068c2e03ff909abf0c22907fa7e62cd6c994e80c4079c'):
+            and digest == LEGACY_V12_CHAIN_SHA256):
         return 'v1.2-legacy-sdr-ubifs-script'
     if (profile.board_id == 'antminer-s9-xc7010-v1.3' and offset == 0
             and chain['capacity_bytes'] == 0x400000 and ranges == {
@@ -137,7 +141,8 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
     ssh.guard_write();enter_ram(ssh);info=require_ram(ssh);measured=qualify(profile,info)
     if not audit_tool:raise FlashError('physical bad-block audit tool is required for applying firmware')
     if backup_dir is None:raise FlashError('automatic backup destination is required')
-    saved=backup.acquire(ssh,profile,backup_dir,audit_tool=audit_tool,log=log)
+    saved=backup.acquire(ssh,profile,backup_dir,audit_tool=audit_tool,log=log,
+                         known_test_page=boot_compatibility=='v1.2-legacy-sdr-ubifs-script')
     if not saved['whole_nand_covered'] and profile.board_id.endswith('v1.3'):raise FlashError('NAND backup incomplete')
     for dev,m in saved['bad_block_maps'].items():
         if m['bad_blocks'] is None:raise FlashError('bad-block map unavailable')
@@ -146,13 +151,14 @@ def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_too
         measured_post=post.get(m['device'])
         if measured_post is None or measured_post.get('ecc_failures') is None:
             raise FlashError('NAND ECC status unavailable for '+m['device'])
-        if measured_post['ecc_failures']:
+        test_page=saved.get('verified_protected_test_page',{})
+        if measured_post['ecc_failures'] and test_page.get('device')!=m['device']:
             raise FlashError('uncorrectable NAND ECC errors on '+m['device'])
     root_name=profile.nand['installation']['root_partition']
     root_dev=next(m['device'] for m in saved['inventory']['mtd'] if m['name']==root_name)
     if len(saved['bad_block_maps'][root_dev]['bad_blocks'])>int(profile.nand['installation'].get('ubi_bad_peb_reserve',40)):
         raise FlashError('root UBI bad blocks exceed the profile reserve')
-    journal(log,'nand_health_checked',ecc_failures=0,
+    journal(log,'nand_health_checked',ecc_failures=0,verified_protected_test_page=saved.get('verified_protected_test_page'),
             corrected_bits={m['device']:max(0, post[m['device']]['corrected_bits']-m['corrected_bits'])
                             for m in saved['inventory']['mtd'] if m.get('corrected_bits') is not None
                             and post[m['device']].get('corrected_bits') is not None},

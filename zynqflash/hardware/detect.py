@@ -9,7 +9,7 @@ printf 'cmdline|'; cat /proc/cmdline
 printf 'ram_state|'; cat /run/zynqflash-state 2>/dev/null || echo absent
 printf 'mmc|'; ls /sys/class/block 2>/dev/null | grep '^mmcblk' | tr '\n' ' '; echo
 dmesg | sed -n 's/.*nand: device found, Manufacturer ID: 0x\([0-9a-f]*\), Chip ID: 0x\([0-9a-f]*\).*/nand_id|\1:\2/p'
-dmesg | sed -n '/nand: device found/{n;s/.*nand: /nand_model|/p;}'
+dmesg | sed -n 's/.*nand: \([[:alpha:]][[:alnum:]_-]* [[:alnum:]_-][[:alnum:]_-]*\)$/nand_model|\1/p'
 for d in /sys/class/mtd/mtd[0-9]*; do
  [ -r "$d/name" ] || continue
  printf 'mtd|%s' "${d##*/}"
@@ -34,7 +34,7 @@ def inspect(ssh):
         else: result[key]='|'.join(fields)
     return result
 
-def qualify(profile, info):
+def qualify(profile, info, *, verified_test_page_device=None):
     ident=profile.data['identification']; mem=profile.data['memory'];g=profile.nand['geometry']
     if not any(c in info.get('compatible','').split() for c in ident['compatible']): raise ProfileError('SoC compatible mismatch')
     kib=int(info['memtotal_kib'])
@@ -64,6 +64,7 @@ def qualify(profile, info):
         if name not in measured:continue
         m=measured[name];ecc=profile.nand['ecc']
         if m['ecc_strength']!=ecc['strength_bits'] or m['ecc_step_size']!=ecc['step_bytes']: raise ProfileError('measured ECC geometry mismatch')
-        if m['ecc_failures']: raise ProfileError('uncorrectable ECC failures recorded on '+name)
+        if m['ecc_failures'] and not (m['device']==verified_test_page_device and m['ecc_failures']==1):
+            raise ProfileError('uncorrectable ECC failures recorded on '+name)
     info['partition_layout']=layout_name
     return measured

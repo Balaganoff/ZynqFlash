@@ -136,7 +136,7 @@ def validate_dtb_partitions(profile, dtb):
     return labels
 
 
-def apply_profile_partitions(profile, dtb):
+def apply_profile_partitions(profile, dtb, *, rename=None, remove=()):
     """Write NAND `reg` properties into the cached DTB from the board profile."""
     import subprocess
     dtb=Path(dtb)
@@ -154,6 +154,16 @@ def apply_profile_partitions(profile, dtb):
         label=re.search(r'label\s*=\s*"([^"]+)"',stripped)
         if label and stack:paths[label.group(1)]='/'+ '/'.join(stack)
     current=profile.nand['partitions']
+    for old, new in (rename or {}).items():
+        if old not in paths or new in paths or new not in current:
+            raise ValueError(f'Cannot rename DTB NAND partition {old} to {new}')
+        path=paths.pop(old)
+        subprocess.run(['fdtput','-t','s',str(dtb),path,'label',new],check=True)
+        paths[new]=path
+    for name in remove:
+        if name not in paths or name in current:
+            raise ValueError(f'Cannot remove DTB NAND partition {name}')
+        subprocess.run(['fdtput','-r',str(dtb),paths.pop(name)],check=True)
     legacy_names=set().union(*(set(parts) for parts in profile.nand.get('legacy_partitions',{}).values())) if profile.nand.get('legacy_partitions') else set()
     for name in list(paths):
         if name in current:continue
