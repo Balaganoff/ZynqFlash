@@ -1,0 +1,32 @@
+--- a/rx/rx_sound.cpp
++++ b/rx/rx_sound.cpp
+@@ -321,6 +321,7 @@
+     nbuf_t* nb = NULL;
+ 
+     while (TRUE) {
++    poll_sound_commands:
+         double f_phase;
+         u64_t i_phase;
+ 
+@@ -520,7 +521,9 @@
+                     cps++;
+                 }
+ #else
+-                TaskSleepReason("check pointers");
++                // A receiver without ADC frames must still process WebSocket controls.
++                TaskSleepReasonMsec("check pointers", 100);
++                if (rx->wr_pos == rx->rd_pos) goto poll_sound_commands;
+ #endif
+             }
+ 
+--- a/rx/data_pump.cpp
++++ b/rx/data_pump.cpp
+@@ -194,7 +194,7 @@
+             assert(c != NULL);
+             assert(c->type == STREAM_SOUND);
+             if (c->task) {
+-                TaskWakeup(c->task);
++                TaskWakeupF(c->task, TWF_CANCEL_DEADLINE);
+             }
+         }
+     }
