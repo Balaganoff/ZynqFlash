@@ -8,8 +8,8 @@ printf 'root|'; awk '$2=="/" {print $1 "|" $3}' /proc/mounts
 printf 'cmdline|'; cat /proc/cmdline
 printf 'ram_state|'; cat /run/zynqflash-state 2>/dev/null || echo absent
 printf 'mmc|'; ls /sys/class/block 2>/dev/null | grep '^mmcblk' | tr '\n' ' '; echo
-dmesg | sed -n -e 's/.*nand: device found, Manufacturer ID: 0x\([0-9a-f]*\), Chip ID: 0x\([0-9a-f]*\).*/nand_id|\1:\2/p' \
- -e '/nand: device found/{n;s/.*nand: /nand_model|/p;}'
+dmesg | sed -n 's/.*nand: device found, Manufacturer ID: 0x\([0-9a-f]*\), Chip ID: 0x\([0-9a-f]*\).*/nand_id|\1:\2/p'
+dmesg | sed -n '/nand: device found/{n;s/.*nand: /nand_model|/p;}'
 for d in /sys/class/mtd/mtd[0-9]*; do
  [ -r "$d/name" ] || continue
  printf 'mtd|%s' "${d##*/}"

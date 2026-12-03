@@ -24,10 +24,18 @@ case "$1" in
         fi
         mkdir -p "$state/host-keys"
         test ! -L "$state/host-keys"
-        if [ -d /etc/dropbear ] && [ ! -L /etc/dropbear ]; then
+        if [ -L /etc/dropbear ]; then
+            case "$(readlink /etc/dropbear)" in
+                /var/run/dropbear|/run/dropbear) rm /etc/dropbear ;;
+                "$state/host-keys") ;;
+                *) exit 1 ;;
+            esac
+        elif [ -d /etc/dropbear ]; then
             rmdir /etc/dropbear
         fi
-        if [ ! -e /etc/dropbear ]; then ln -s "$state/host-keys" /etc/dropbear; fi
+        if [ ! -e /etc/dropbear ] && [ ! -L /etc/dropbear ]; then
+            ln -s "$state/host-keys" /etc/dropbear
+        fi
         ;;
     save-password)
         tmp=$(mktemp "$state/.password.XXXXXX")
