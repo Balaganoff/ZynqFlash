@@ -10,6 +10,23 @@ The transaction directory on SD contains JSONL, command diagnostics and errors. 
 
 The earlier 2B and 01 traces both report a conflicting erase-counter header at PEB 1152. In the 2B trace it carries sequence 345759260 while attach expects 1113221046. The valid UBI magic and VID/data offsets in the header identify old UBI metadata, and the warning occurs before the installer announces programming. This locates the failure in the preliminary attach. The trace alone cannot establish which previous writer left that header.
 
+### Measured installation and boot times
+
+On the 1A test board (512 MiB DDR, 256 MiB Micron NAND), Linux + SDR installation took about **4 min 25 s** from submission to successful NAND verification. The table shows elapsed time from submission when each phase was first observed. The status API was sampled about every four seconds, so boundaries are approximate.
+
+| Phase | First observed |
+|---|---:|
+| Package SHA-256 and preflight | 0:00 |
+| Read NAND to create the backup | 1:28 |
+| Verify backup integrity | 3:20 |
+| Reinitialize NAND and write the system volume | 3:32 |
+| Read back the system volume | 3:48 |
+| Write and verify boot components | 4:04 |
+| Apply settings and close NAND volumes | 4:20 |
+| Verified success | 4:25 |
+
+On the subsequent cold NAND boot with the SD removed, the WebSDR home and administration pages both responded with HTTP 200 after **32.8 s**, measured from the first captured UART byte. The FPGA startup retried while waiting for RX frames. The HTTP measurement verifies service availability. Installation and boot times vary with the card, firmware choice and hardware. Time spent physically moving the jumper and removing the SD card is excluded.
+
 ## Persistent and volatile storage
 
 | Paths or services | Storage policy |
