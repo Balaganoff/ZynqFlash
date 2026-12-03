@@ -19,7 +19,7 @@ case "$1" in
             mv -f "$tmp" /etc/shadow
         fi
         mkdir -p /root/.ssh
-        if [ ! -e /root/.ssh/authorized_keys ]; then
+        if [ ! -e /root/.ssh/authorized_keys ] && [ ! -L /root/.ssh/authorized_keys ]; then
             ln -s "$state/authorized_keys" /root/.ssh/authorized_keys
         fi
         mkdir -p "$state/host-keys"
