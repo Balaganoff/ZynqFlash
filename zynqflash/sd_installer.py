@@ -331,8 +331,9 @@ class Installer:
                 if script != LEGACY_V12_SCRIPT_SHA256:
                     raise ValueError('Сценарий загрузки V1.2 на NAND отличается от проверенного')
                 legacy_catalog = self.catalog_dir / 'legacy-ubifs'
-                if legacy_catalog.is_dir():
-                    self.catalog_dir = legacy_catalog
+                if not legacy_catalog.is_dir():
+                    raise ValueError('На SD отсутствуют пакеты для загрузки V1.2 из UBIFS')
+                self.catalog_dir = legacy_catalog
         self.boot, self.images = load_catalog(self.catalog_dir, self.profile.board_id)
         self.scratch = self.media / "work"
         self.records = self.media / "transactions"

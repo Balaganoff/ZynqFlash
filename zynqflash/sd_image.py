@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 from . import builder, firmware
-from .engines.nand import check_images
+from .engines.nand import LEGACY_V12_SCRIPT_SHA256, check_images
 from .initramfs import create
 from .legacy_fit import compatible_fit
 from .manifest import sha256_file
@@ -32,12 +32,13 @@ def run(*command):
     subprocess.run([str(item) for item in command], check=True)
 
 
-def prepare(installer, minimal, developer, kernel, dtb, inputs, destination, board=BOARD):
+def prepare(installer, minimal, developer, kernel, dtb, inputs, destination, board=BOARD, *, legacy=False):
     data_dir = Path(__file__).with_name("data")
     profile = BoardProfile.load(data_dir / (BOARD + ".json"))
     v12 = board == SUPPORTED_BOARDS[0]
     if v12:
-        profile = v12_factory_profile(BoardProfile.load(data_dir / (board + ".json")), profile)
+        v12_profile = BoardProfile.load(data_dir / (board + ".json"))
+        profile = v12_profile if legacy else v12_factory_profile(v12_profile, profile)
     inputs, destination = Path(inputs), Path(destination)
     sd_boot = inputs / "BOOT.BIN"
     if sha256_file(sd_boot) != (V12_SD_BOOT_SHA256 if v12 else SD_BOOT_SHA256):
@@ -49,6 +50,8 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination, boa
     with tempfile.TemporaryDirectory(dir=destination) as temporary:
         scratch = Path(temporary)
         sdr_input = inputs / ("stage17-sdr-v12-bench.pkg" if v12 else "stage17-sdr-attenuator-v13.pkg")
+        if legacy:
+            sdr_input = inputs / "stage17-sdr-v12-legacy.pkg"
         sdr = firmware.unpack(sdr_input, scratch / "sdr")
         verify = firmware.verify(sdr, profile)
         check_images(profile, sdr, verify)
@@ -64,6 +67,13 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination, boa
         original_root = builder.ROOT
         builder.ROOT = scratch
         try:
+            if legacy:
+                script = sdr / "boot.scr"
+                if sha256_file(script) != LEGACY_V12_SCRIPT_SHA256:
+                    raise ValueError("V1.2 UBIFS package requires the qualified NAND boot script")
+                script_target = scratch / profile.nand["installation"]["slots"]["boot-script"]["artifact_source"]
+                script_target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(script, script_target)
             for source, name in ((kernel, "kernel_cache"), (dtb, "dtb_cache")):
                 target = scratch / profile.data["builder"][name]
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -72,6 +82,9 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination, boa
                     nodes = subprocess.check_output(["fdtget", "-l", target, "/"], text=True).splitlines()
                     memory = next(node for node in nodes if node == "memory" or node.startswith("memory@"))
                     run("fdtput", "-t", "x", target, "/" + memory, "reg", "0", "40000000")
+                    if legacy:
+                        apply_profile_partitions(profile, target, rename={"rootfs-ubi": "ubi"},
+                                                 remove=("bbt-tail",))
             overlay = "buildroot/external/board/zynqflash/overlay"
             shutil.copytree(original_root / overlay, scratch / overlay)
             packages = {"sdr": sdr_input}
@@ -177,6 +190,11 @@ def prepare_universal(installer, minimal, developer, kernel, dtb, inputs, destin
             shutil.copyfile(stage / "boot/installer.itb", boot / f"installer-{revision}.itb")
             if revision == "V1.2":
                 shutil.copyfile(stage / "boot/BOOT.BIN", boot / "BOOT.BIN")
+                legacy_stage = Path(temporary) / "V1.2-UBIFS"
+                prepare(installer, minimal, developer, kernel, dtb, inputs / revision,
+                        legacy_stage, board, legacy=True)
+                (legacy_stage / "data/images").rename(images / board / "legacy-ubifs")
+                shutil.copyfile(legacy_stage / "boot/installer.itb", boot / "installer-V1.2-UBIFS.itb")
     command = destination / "universal.cmd"
     command.write_text("""\
 setenv zf_installer
@@ -184,6 +202,11 @@ if dcache off && mw.l 0x04000004 0x19e7ad29 1 && mw.l 0x04000008 0x2d86e652 1 &&
   if cmp.l 0x24000000 0x04000008 1; then
     if cmp.l 0x04000000 0x04000004 1; then
       setenv zf_installer installer-V1.2.itb
+      if nand read 0x04000000 0x9c0000 0x800; then
+        if crc32 0x04000000 0x27f 0x04000800 && mw.l 0x04000804 0x8f4aa3a8 1 && cmp.l 0x04000800 0x04000804 1; then
+          setenv zf_installer installer-V1.2-UBIFS.itb
+        fi
+      fi
     elif cmp.l 0x04000000 0x04000008 1; then
       setenv zf_installer installer-V1.3.itb
     fi
