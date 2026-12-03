@@ -1,0 +1,28 @@
+# Installer 1.0 technical notes
+
+The universal image preserves the qualified boot chain and uses two DDR configurations. The boot script selects its FIT before Linux starts. The installer further verifies the profile against measured memory, the MTD geometry and ECC, the detected Micron NAND and the boot-chain fingerprint. Alternate stock chains are accepted only for qualified fixed slots.
+
+## Progress and transactions
+
+The API reports actual bytes for the package hash, NAND backup, backup verification and system volume readback. For destructive UBI installation the counter is the number of eraseblock positions already traversed, including skipped bad blocks, multiplied by eraseblock size. Its denominator is the entire root MTD partition. It does not represent payload bytes programmed. Restoration credits each root or boot region after its readback passes. The overall scale gives equal weight to the ordered workflow checkpoints for the chosen operation. This represents completion of the documented workflow. Stages without a reliable counter display their activity without an animated percentage. The overall scale reaches 100 only after success.
+
+The transaction directory on SD contains JSONL, command diagnostics and errors. The filesystem lock is shared by the independent web and UART processes. Reinitialization runs from a detached RAM root. It does not attach the abandoned UBI image before formatting. The old mixed-image-sequence warning is consistent with that previously attempted attach. A warning on the newly formatted image would be a separate failure and is not suppressed.
+
+## Persistent and volatile storage
+
+| Paths or services | Storage policy |
+|---|---|
+| /data/config, /data/websdr, user application directories | UBIFS, persistent. The mount uses noatime. |
+| Root password, host keys, seedrng state | NAND root filesystem, persistent. Noatime suppresses read-driven metadata updates. Seed rotation at boot is intentional. |
+| /run, /tmp, PID files, sockets and DHCP runtime state | RAM. |
+| /var/log, /var/cache | Separate bounded tmpfs mounts, prepared before syslog starts. WebSDR rotates its application log within this RAM storage. |
+| NTP | Clock discipline and PID are runtime state. Deliberate system seed and configuration updates remain persistent. |
+| Installer transactions and backups | SD ext4. |
+
+The initial configuration copy skips symlinks already pointing into /data and copies only missing entries. No periodic configuration migration is introduced. SQLite and application-specific histories require workload evidence before changing their durability or journal mode.
+
+The baseline on an experimental 1 GiB SDR board showed 1,776 physical eraseblocks and an aggregate erase count of 49,908 both before and after a 60-second idle interval. This counter measures erase cycles and does not establish a page write rate. Repeat this measurement on the same board after booting the final package.
+
+## Assembly
+
+Run **scripts/build-sd-installer-image.sh ARTIFACTS BOARD_INPUTS OUTPUT universal** on Linux or WSL2. The GitHub workflow builds the userspace and kernel and accepts the separately supplied private board inputs. Test copies, private access files and host keys belong only to the physical card.
