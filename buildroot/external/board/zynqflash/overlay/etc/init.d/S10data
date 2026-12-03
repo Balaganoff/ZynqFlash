@@ -1,0 +1,29 @@
+#!/bin/sh
+# Persistent UBIFS user data. The data volume is updated independently of rootfs.
+case "$1" in start) ;; *) exit 0 ;; esac
+[ ! -e /run/zynqflash-state ] || exit 0
+mkdir -p /data /var/log /var/cache
+if ! grep -q ' /data ubifs ' /proc/mounts; then
+    mount -t ubifs -o noatime ubi0:data /data || { echo "ZynqFlash: /data unavailable" >/dev/console; exit 1; }
+fi
+mkdir -p /data/config/zynqflash /data/websdr /data/profiles /data/bookmarks /data/apps \
+    /data/hardware /data/radio /data/events
+if [ ! -e /data/.zynqflash-data-v1 ]; then
+    seed_missing() {
+        [ -d "$1" ] && [ ! -L "$1" ] || return 0
+        for item in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+            [ -e "$item" ] || [ -L "$item" ] || continue
+            dest="$2/${item##*/}"
+            [ -e "$dest" ] || [ -L "$dest" ] || cp -a "$item" "$dest" || return 1
+        done
+        return 0
+    }
+    seed_missing /etc/websdr /data/websdr || exit 1
+    seed_missing /etc/zynqflash/user /data/config/zynqflash || exit 1
+    : > /data/.zynqflash-data-v1
+    sync
+fi
+if [ -d /etc/websdr ] && [ ! -L /etc/websdr ]; then rm -rf /etc/websdr; fi
+if [ ! -e /etc/websdr ]; then ln -s /data/websdr /etc/websdr; fi
+if [ -d /etc/zynqflash/user ] && [ ! -L /etc/zynqflash/user ]; then rm -rf /etc/zynqflash/user; fi
+if [ ! -e /etc/zynqflash/user ]; then ln -s /data/config/zynqflash /etc/zynqflash/user; fi

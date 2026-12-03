@@ -14,6 +14,29 @@ from zynqflash import sd_installer
 from zynqflash.engines import nand
 
 
+class ProgressTests(unittest.TestCase):
+    def test_backup_counters_and_independent_overall_progress(self):
+        rows = [{"event": "checking_board"}]
+        previous = 0
+        for stage in ("backup_reading", "backup_checking"):
+            for count in (0, 25, 100):
+                rows.append(dict(event=stage, processed_bytes=count, total_bytes=100))
+                result = sd_installer.measured_progress("backup", rows, "running")
+                self.assertEqual(result["stage_percent"], count)
+                self.assertGreaterEqual(result["overall_percent"], previous)
+                self.assertLess(result["overall_percent"], 100)
+                previous = result["overall_percent"]
+        self.assertEqual(sd_installer.measured_progress("backup", rows, "done")["overall_percent"], 100)
+
+    def test_rollback_does_not_rewind_install_progress(self):
+        rows = [{"event": "finalizing_installation"},
+                {"event": "backup_checking", "processed_bytes": 1, "total_bytes": 10},
+                {"event": "rollback_failed"}]
+        progress = sd_installer.measured_progress("reinitialize", rows, "error")
+        self.assertIsNone(progress["stage_percent"])
+        self.assertEqual(progress["overall_percent"], 90)
+
+
 class CatalogTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

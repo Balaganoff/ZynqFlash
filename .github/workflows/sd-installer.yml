@@ -17,8 +17,8 @@ on:
       revision:
         description: 'SD image target'
         type: choice
-        default: V1.3
-        options: [V1.3, V1.2, universal-bench]
+        default: universal
+        options: [universal, V1.3, V1.2]
 permissions:
   contents: read
   actions: read

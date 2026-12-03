@@ -6,7 +6,7 @@ out=$(realpath -m "${3:?output directory required}")
 revision=${4:-V1.3}
 case "$revision" in
     V1.2|V1.3) board="antminer-s9-xc7010-${revision,,}" ;;
-    universal-bench) board="$revision" ;;
+    universal|universal-bench) board="universal-bench" ;;
     *) printf 'Unsupported board revision: %s\n' "$revision" >&2; exit 2 ;;
 esac
 mkdir -p "$out"

@@ -14,11 +14,15 @@ class ManifestError(ValueError):
     pass
 
 
-def sha256_file(path: Path) -> str:
+def sha256_file(path: Path, *, progress=None) -> str:
     digest = hashlib.sha256()
+    processed = 0
     with path.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
+            processed += len(chunk)
+            if progress:
+                progress(processed)
     return digest.hexdigest()
 
 
@@ -101,7 +105,7 @@ def verify_package(package: Path, profile: BoardProfile | None = None) -> dict:
     return manifest
 
 
-def _verify_sums_file(directory: Path, expected: set[str]) -> None:
+def _verify_sums_file(directory: Path, expected: set[str], *, measured=None) -> None:
     sums = directory / "SHA256SUMS"
     if not sums.is_file() or sums.is_symlink():
         raise ManifestError("missing or unsafe SHA256SUMS")
@@ -121,7 +125,8 @@ def _verify_sums_file(directory: Path, expected: set[str]) -> None:
         raise ManifestError("SHA256SUMS file list does not match manifest")
     for name, digest in parsed.items():
         path = directory / name
-        if not path.is_file() or path.is_symlink() or sha256_file(path) != digest:
+        actual = measured[name] if measured is not None and name in measured else None
+        if not path.is_file() or path.is_symlink() or (actual or sha256_file(path)) != digest:
             raise ManifestError(f"SHA256SUMS verification failed: {name}")
 
 

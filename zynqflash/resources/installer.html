@@ -27,15 +27,16 @@ dt{font-weight:650}dd{margin:0 0 .55rem}progress{accent-color:#16786e}
 <h2>Прошивка NAND</h2>
 <label for="image">Образ прошивки</label>
 <select id="image">@@IMAGE_OPTIONS@@</select>
+<p id="image-description"></p>
 <p>При установке существующая система и пользовательские данные в NAND будут удалены.</p>
 <button class="danger" data-action="reinitialize">Установить</button>
 </section>
 <section>
 <h2>Ход выполнения</h2>
 <p id="stage">Ожидание операции</p>
-<label for="stage-progress">Текущий этап</label>
+<label for="stage-progress">Текущий этап <span id="stage-count"></span></label>
 <progress id="stage-progress" max="100" value="0"></progress>
-<label for="progress">Общий прогресс</label>
+<label for="progress">Общий прогресс <span id="overall-count"></span></label>
 <progress id="progress" max="100" value="0"></progress>
 <p id="result" role="status"></p>
 <pre id="journal"></pre>
@@ -48,6 +49,7 @@ dt{font-weight:650}dd{margin:0 0 .55rem}progress{accent-color:#16786e}
 <div class="actions">
 <button data-action="backup">Создать копию</button>
 <button data-action="restore">Восстановить</button>
+<button data-action="verify-backup">Проверить копию</button>
 <a class="download" id="download" hidden>Скачать на ПК</a>
 <button data-action="delete">Удалить выбранную</button>
 <button class="danger" data-action="delete-all">Удалить все</button>
@@ -55,13 +57,8 @@ dt{font-weight:650}dd{margin:0 0 .55rem}progress{accent-color:#16786e}
 </section>
 <section>
 <h2>Информация о плате</h2>
-<dl><dt>Ревизия</dt><dd>Antminer S9 @@BOARD@@</dd>
-<dt>DDR</dt><dd>@@MEMORY@@</dd><dt>NAND</dt><dd>Параллельная NAND · @@NAND_SIZE@@ МиБ</dd>
-<dt>Сеть / IPv4</dt><dd>@@IP@@</dd><dt>Версия установщика</dt><dd>1.0</dd></dl>
-<p>Консоль UART открывается под <code>root</code> без пароля. Для входа по SSH из локальной сети выберите пункт 7 в UART и задайте пароль командой <code>passwd</code>.</p>
-<label for="profile">Профиль платы</label>
-<select id="profile"><option value="">Автоматически</option><option value="@@PROFILE@@">@@BOARD@@</option></select>
-<button data-action="profile">Проверить профиль</button>
+<dl><dt>Аппаратная конфигурация</dt><dd>Antminer S9 @@BOARD@@</dd>
+<dt>DDR</dt><dd>@@MEMORY@@</dd><dt>NAND</dt><dd>@@NAND_MODEL@@, @@NAND_SIZE@@ MiB</dd></dl>
 </section>
 </div>
 <footer>Состояние <strong id="status" aria-live="polite">Готов</strong></footer>

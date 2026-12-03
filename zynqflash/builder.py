@@ -49,6 +49,20 @@ def configure_rootfs_console(tree, overlay):
     shadow=tree/'etc/shadow'
     shadow.write_text(re.sub(r'(?m)^root::','root:*:',shadow.read_text()), newline='\n')
 
+def configure_volatile_storage(tree, overlay):
+    for relative in ('var/log', 'var/cache'):
+        directory=tree/relative
+        if directory.is_symlink():
+            directory.unlink()
+        directory.mkdir(parents=True,exist_ok=True)
+    init=tree/'etc/init.d/S00volatile'
+    shutil.copyfile(overlay/'etc/init.d/S00volatile',init)
+    init.chmod(0o755)
+    data=tree/'etc/init.d/S10data'
+    if data.is_file():
+        shutil.copyfile(overlay/'etc/init.d/S10data',data)
+        data.chmod(0o755)
+
 
 def configure_rootfs_network(tree, overlay):
     tree=Path(tree);overlay=Path(overlay)
@@ -176,31 +190,10 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
         shutil.rmtree(tree/'etc/websdr',ignore_errors=True)
         for name in ['S97leds','S98websdr','S51hostkey-id']:(tree/'etc/init.d'/name).unlink(missing_ok=True)
     if parse_data_size(data_size) is not None:
-        (tree/'etc/init.d/S10data').write_text('''#!/bin/sh
-# Persistent UBIFS user data. The data volume is updated independently of rootfs.
-case "$1" in start) ;; *) exit 0 ;; esac
-[ ! -e /run/zynqflash-state ] || exit 0
-mkdir -p /data /var/log /var/cache
-if ! grep -q ' /data ubifs ' /proc/mounts; then
-    mount -t ubifs ubi0:data /data || { echo "ZynqFlash: /data unavailable" >/dev/console; exit 1; }
-fi
-mkdir -p /data/config/zynqflash /data/websdr /data/profiles /data/bookmarks /data/apps \\
-    /data/hardware /data/radio /data/events
-if [ ! -e /data/.zynqflash-data-v1 ]; then
-    [ ! -d /etc/websdr ] || cp -a /etc/websdr/. /data/websdr/
-    [ ! -d /etc/zynqflash/user ] || cp -a /etc/zynqflash/user/. /data/config/zynqflash/
-    : > /data/.zynqflash-data-v1
-    sync
-fi
-if [ -d /etc/websdr ] && [ ! -L /etc/websdr ]; then rm -rf /etc/websdr; fi
-if [ ! -e /etc/websdr ]; then ln -s /data/websdr /etc/websdr; fi
-if [ -d /etc/zynqflash/user ] && [ ! -L /etc/zynqflash/user ]; then rm -rf /etc/zynqflash/user; fi
-if [ ! -e /etc/zynqflash/user ]; then ln -s /data/config/zynqflash /etc/zynqflash/user; fi
-mount -t tmpfs -o size=8m,nosuid,nodev tmpfs /var/log || true
-mount -t tmpfs -o size=16m,nosuid,nodev tmpfs /var/cache || true
-''')
-        (tree/'etc/init.d/S10data').chmod(0o755)
-        (tree/'etc/fstab').parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(network_overlay/'etc/init.d/S10data',tree/'etc/init.d/S10data')
+    else:
+        (tree/'etc/init.d/S10data').unlink(missing_ok=True)
+    configure_volatile_storage(tree, network_overlay)
     # Copy previously built, libc-only MTD utilities. Fresh builds use their own outputs.
     for name in ['nanddump','nandwrite','flash_erase','ubiformat','ubiattach','ubidetach','mtdinfo','ubinfo','ubiupdatevol']:
         if prebuilt is not None:

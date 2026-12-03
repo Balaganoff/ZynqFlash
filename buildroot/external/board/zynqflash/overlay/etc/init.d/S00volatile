@@ -1,0 +1,12 @@
+#!/bin/sh
+
+case "$1" in start) ;; *) exit 0 ;; esac
+
+# These are distinct mount points. Mounting through Buildroot's default
+# /var/log -> /tmp symlink would hide all previous /tmp contents.
+mount -t tmpfs -o size=8m,nosuid,nodev,mode=0755 tmpfs /var/log || exit 1
+mount -t tmpfs -o size=16m,nosuid,nodev,mode=0755 tmpfs /var/cache || exit 1
+
+if grep -q '^ubi[^ ]* / ubifs ' /proc/mounts; then
+    mount -o remount,noatime / || exit 1
+fi

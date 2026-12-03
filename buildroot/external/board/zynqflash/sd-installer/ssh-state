@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+state=/media/installer/private-ssh
+awk '$1=="/dev/mmcblk0p2" && $2=="/media/installer" && $3=="ext4" { ok=1 } END { exit !ok }' /proc/mounts
+umask 077
+mkdir -p "$state"
+test ! -L "$state"
+chmod 700 "$state"
+
+case "$1" in
+    load)
+        if [ -f "$state/root-password-hash" ]; then
+            test ! -L "$state/root-password-hash"
+            hash=$(cat "$state/root-password-hash")
+            printf '%s\n' "$hash" | grep -Eq '^\$[a-zA-Z0-9]+\$[a-zA-Z0-9./,=$-]+$'
+            tmp=$(mktemp /etc/.shadow.XXXXXX)
+            trap 'rm -f "$tmp"' EXIT
+            awk -F: -v OFS=: -v hash="$hash" '$1=="root" { $2=hash; ok=1 } { print } END { exit !ok }' /etc/shadow >"$tmp"
+            mv -f "$tmp" /etc/shadow
+        fi
+        mkdir -p /root/.ssh
+        if [ ! -e /root/.ssh/authorized_keys ]; then
+            ln -s "$state/authorized_keys" /root/.ssh/authorized_keys
+        fi
+        mkdir -p "$state/host-keys"
+        test ! -L "$state/host-keys"
+        if [ -d /etc/dropbear ] && [ ! -L /etc/dropbear ]; then
+            rmdir /etc/dropbear
+        fi
+        if [ ! -e /etc/dropbear ]; then ln -s "$state/host-keys" /etc/dropbear; fi
+        ;;
+    save-password)
+        tmp=$(mktemp "$state/.password.XXXXXX")
+        trap 'rm -f "$tmp"' EXIT
+        awk -F: '$1=="root" && $2 ~ /^\$/ { print $2; ok=1 } END { exit !ok }' /etc/shadow >"$tmp"
+        mv -f "$tmp" "$state/root-password-hash"
+        sync
+        ;;
+    *) exit 2 ;;
+esac

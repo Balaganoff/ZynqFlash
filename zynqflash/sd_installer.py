@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from functools import partial
 import fcntl
+import hashlib
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -16,6 +17,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -44,10 +46,15 @@ CONFIRMATIONS = {
 FLASH_ACTIONS = {"install", "reinitialize", "restore"}
 
 EVENT_LABELS = {
+    "checking_board": "Проверяем плату, разметку и загрузчик",
+    "checking_package": "Проверяем SHA-256 пакета",
+    "backup_reading": "Читаем NAND для резервной копии",
+    "backup_checking": "Проверяем целостность резервной копии",
+    "restoring_nand": "Записываем резервную копию и сверяем NAND",
     "preflight": "Проверяем образ и совместимость платы",
     "nand_health_checked": "Проверены NAND и коррекция ошибок",
     "backup_verified": "Резервная копия проверена",
-    "writing_nand": "Записываем системный раздел NAND",
+    "writing_nand": "Записываем систему и переинициализируем раздел NAND",
     "reading_nand": "Читаем записанные данные для сверки",
     "root_ubi_recreated": "Системный раздел NAND записан",
     "root_volume_updated": "Системный том обновлён",
@@ -56,12 +63,37 @@ EVENT_LABELS = {
     "finalizing_installation": "Настраиваем установленную систему и закрываем тома NAND",
     "installation_verified": "Запись NAND проверена",
     "recovery_readback_verified": "Восстановленная NAND проверена",
-    "flash_failed": "Ошибка записи NAND",
+    "flash_failed": "Установка прервана",
     "automatic_rollback_verified": "Предыдущее состояние восстановлено",
     "rollback_failed": "Автоматическое восстановление не удалось",
 }
 
+OPERATION_STAGES = {
+    "reinitialize": ("checking_board", "checking_package", "backup_reading", "backup_checking",
+                     "nand_health_checked", "writing_nand", "root_ubi_recreated", "reading_nand",
+                     "slots_verifying", "finalizing_installation"),
+    "backup": ("checking_board", "backup_reading", "backup_checking"),
+    "restore": ("checking_board", "backup_checking", "restoring_nand"),
+    "verify-backup": ("checking_board", "backup_checking"),
+}
+EVENT_LABELS["slots_verifying"] = "Записываем и сверяем загрузочные компоненты"
 
+def measured_progress(action, rows, state):
+    stages = OPERATION_STAGES.get(action, ())
+    stage_index, latest = -1, {}
+    for row in rows:
+        if row["event"] in stages:
+            index = stages.index(row["event"])
+            if index >= stage_index:
+                stage_index, latest = index, row
+    total = latest.get("total_bytes")
+    processed = latest.get("processed_bytes", 0)
+    fraction = min(processed, total) / total if total else None
+    overall = int((stage_index + (fraction or 0)) * 100 / len(stages)) if stage_index >= 0 else 0
+    return {"label": EVENT_LABELS.get(latest.get("event"), ""),
+            "processed_bytes": processed, "total_bytes": total,
+            "stage_percent": int(fraction * 100) if fraction is not None else None,
+            "overall_percent": 100 if state == "done" else min(overall, 99)}
 def event_label(row):
     label = EVENT_LABELS[row["event"]]
     if row["event"] == "nand_health_checked" and "corrected_bits" in row:
@@ -113,11 +145,15 @@ def load_catalog(directory, board=BOARD):
 
 
 @contextmanager
-def verified_package(directory, row, profile, boot, scratch):
+def verified_package(directory, row, profile, boot, scratch, *, log=None):
     source = directory / row["file"]
     if source.is_symlink() or not source.is_file() or source.stat().st_size != row["size"]:
         raise ValueError("Package missing or size differs from catalog")
-    if sha256_file(source) != row["sha256"]:
+    def report(count):
+        if count % (8 * 1024**2) == 0 or count == row["size"]:
+            journal(log, "checking_package", processed_bytes=count, total_bytes=row["size"])
+    report(0)
+    if sha256_file(source, progress=report) != row["sha256"]:
         raise ValueError("Package SHA-256 differs from catalog")
     with tempfile.TemporaryDirectory(prefix="package-", dir=scratch) as unpacked:
         package = Path(unpacked)
@@ -187,6 +223,79 @@ class LocalBoard:
                 f"{script.strip()}\n{result.stderr.strip()[-1800:]}"
             )
 
+    def download_measured(self, script, destination, progress, *, timeout=1800):
+        destination = Path(destination)
+        deadline = monotonic_ns() + timeout * 10**9
+        with destination.open("xb") as out:
+            with subprocess.Popen(["/bin/sh", "-c", script], stdout=out, stderr=subprocess.PIPE,
+                                  text=True) as process:
+                while True:
+                    try:
+                        _, stderr = process.communicate(timeout=1)
+                        break
+                    except subprocess.TimeoutExpired:
+                        if monotonic_ns() >= deadline:
+                            process.kill()
+                            _, stderr = process.communicate()
+                            self.record_stderr(script, stderr)
+                            raise RuntimeError(f"Чтение NAND превысило лимит {timeout} с\n{script}\n{stderr[-1800:]}")
+                        progress(destination.stat().st_size)
+                self.record_stderr(script, stderr)
+                if process.returncode:
+                    raise RuntimeError(f"Чтение NAND завершилось с кодом {process.returncode}\n{script}\n{stderr[-1800:]}")
+        progress(destination.stat().st_size)
+
+    def hash_volume(self, device, length, progress):
+        with Path(device).open("rb") as stream:
+            digest = hashlib.sha256()
+            processed = 0
+            while processed < length:
+                block = stream.read(min(1024**2, length - processed))
+                if not block:
+                    raise RuntimeError(f"Неполное чтение {device}: {processed}/{length} байт")
+                digest.update(block)
+                processed += len(block)
+                if processed % (8 * 1024**2) == 0 or processed == length:
+                    progress(processed)
+        return digest.hexdigest()
+
+    def format_ubi(self, script, total, block_size, progress, *, timeout=600):
+        self.guard_write()
+        deadline = monotonic_ns() + timeout * 10**9
+        pattern = re.compile(rb"ubiformat: (?:flashing|formatting) eraseblock (\d+) --")
+        with tempfile.TemporaryFile(dir="/run") as writer:
+            with Path(f"/proc/self/fd/{writer.fileno()}").open("rb") as reader:
+                with subprocess.Popen(["/bin/sh", "-c", script], stdout=writer,
+                                      stderr=subprocess.STDOUT) as process:
+                    fragment = b""
+                    last = -1
+                    while True:
+                        try:
+                            status = process.wait(timeout=1)
+                        except subprocess.TimeoutExpired:
+                            status = None
+                        chunk = fragment + reader.read()
+                        lines = re.split(rb"[\r\n]", chunk)
+                        fragment = lines.pop()
+                        indexes = [int(match[1]) for line in lines if (match := pattern.search(line))]
+                        if indexes and (visited := max(indexes)) > last:
+                            last = visited
+                            # The utility announces each PEB before touching it.
+                            progress(min(visited * block_size, total - block_size))
+                        if status is not None or monotonic_ns() >= deadline:
+                            break
+                    if status is None:
+                        process.kill()
+                        process.wait()
+                    reader.seek(0)
+                    diagnostics = re.sub(rb"ubiformat: (?:flashing|formatting) eraseblock [^\r\n]*[\r\n]*",
+                                         b"", reader.read()).decode(errors="replace").strip()
+                    self.record_stderr(script, diagnostics)
+                    if status != 0:
+                        reason = f"код {status}" if status is not None else f"лимит {timeout} с"
+                        raise RuntimeError(f"Форматирование NAND: {reason}\n{script}\n{diagnostics[-1800:]}")
+        progress(total)
+
     def upload(self, source, destination):
         self.guard_write()
         source, destination = Path(source).resolve(strict=True), Path(destination)
@@ -206,7 +315,9 @@ class Installer:
     def __init__(self, media=MEDIA, board=None):
         self.media = Path(media)
         self.board = board if board is not None else LocalBoard()
-        self.profile = self.detect_profile(inspect(self.board))
+        inventory = inspect(self.board)
+        self.profile = self.detect_profile(inventory)
+        self.nand_model = inventory.get("nand_model", "Модель не определена")
         self.catalog_dir = self.media / "images"
         profile_catalog = self.catalog_dir / self.profile.board_id
         if profile_catalog.is_dir():
@@ -225,19 +336,20 @@ class Installer:
             raise ValueError("Уже выполняется другая операция")
         if action == "reinitialize" and selection not in self.images:
             raise ValueError("Выберите образ прошивки")
-        if action in {"restore", "delete"} and selection not in self.backups():
+        if action in {"restore", "delete", "verify-backup"} and selection not in self.backups():
             raise ValueError("Выберите существующую резервную копию")
         marker = self.scratch / "last-transaction"
         previous = marker.read_text() if marker.is_file() else ""
-        job = {"id": str(monotonic_ns()), "state": "running", "message": "", "previous": previous}
+        job = {"id": str(monotonic_ns()), "state": "running", "message": "", "previous": previous, "action": action}
         self.web_job = job
 
         def execute():
             try:
                 result = self.perform(action, selection, confirmation)
                 message = {
-                    "reinitialize": "Установка успешно завершена. NAND проверена. Выключите питание, извлеките SD-карту, переключите перемычку на NAND и включите плату",
+                    "reinitialize": "Установка завершена успешно. Выключите питание, извлеките SD-карту, переключите перемычку на NAND и включите плату.",
                     "backup": "Резервная копия создана и проверена",
+                    "verify-backup": "Целостность резервной копии подтверждена",
                     "restore": "NAND восстановлена и проверена. Выключите питание перед извлечением SD-карты",
                     "delete": "Резервная копия удалена",
                     "delete-all": "Резервные копии удалены",
@@ -304,12 +416,15 @@ class Installer:
         measured = qualify(self.profile, info)
         if info["partition_layout"] != "current":
             raise ValueError("Unsupported installer MTD layout")
+        if (info.get("nand_id") != "2c:da" or
+                str(info.get("nand_model", "")).split()[-1:] != self.profile.nand["model"].split()[-1:]):
+            raise ValueError(f"Микросхема NAND не подтверждена: {info.get('nand_id', 'ID неизвестен')}, {self.nand_model}")
         if not verify_boot:
             return
         qualify_boot_chain(self.board, self.profile, measured["boot-area"]["device"], self.boot)
 
     def perform(self, action, selection="", confirmation=""):
-        if action not in {"verify", "backup", *CONFIRMATIONS}:
+        if action not in {"verify", "backup", "verify-backup", *CONFIRMATIONS}:
             raise ValueError("Unknown operation")
         if action in CONFIRMATIONS and confirmation != CONFIRMATIONS[action]:
             raise ValueError("Confirmation phrase does not match")
@@ -323,7 +438,6 @@ class Installer:
                 for item in selections:
                     shutil.rmtree(self.records / item / "nand-backup")
                 return f"Deleted {len(selections)} backup(s)."
-            self.check_board(verify_boot=action != "backup")
             now = datetime.now(timezone.utc)
             date = now.strftime("%Y%m%d-%H%M%S") if now.year >= 2020 else "date-unknown"
             key = date + "-" + secrets.token_hex(5)
@@ -335,6 +449,14 @@ class Installer:
             auditor = Path(__file__).with_name("resources") / "mtd-badblock-map.armv7"
             self.board.diagnostics = state / "commands.stderr.log"
             try:
+                journal(log, "checking_board")
+                if action == "verify-backup":
+                    if selection not in self.backups():
+                        raise ValueError("Выберите существующую резервную копию")
+                    backup.verify(self.records / selection / "nand-backup", log=log)
+                    journal(log, "backup_verified")
+                    return "Целостность резервной копии подтверждена"
+                self.check_board(verify_boot=action != "backup")
                 if action in FLASH_ACTIONS | {"backup"}:
                     geometry = self.profile.nand["geometry"]
                     backup_size = geometry["size_bytes"] // geometry["page_data_bytes"] * (
@@ -346,7 +468,7 @@ class Installer:
                     if free_bytes < required:
                         raise ValueError("Insufficient SD space for the operation and its recovery staging")
                 if action == "backup":
-                    saved = backup.acquire(self.board, self.profile, state / "nand-backup", audit_tool=auditor)
+                    saved = backup.acquire(self.board, self.profile, state / "nand-backup", audit_tool=auditor, log=log)
                     if not saved["whole_nand_covered"]:
                         raise ValueError("Backup contains visible MTD partitions only. Whole NAND coverage was unavailable.")
                     journal(log, "backup_verified")
@@ -359,7 +481,7 @@ class Installer:
                     return "Backup restored and verified. Power off before removing the SD."
                 if selection not in self.images:
                     raise ValueError("Select an image from the catalog")
-                with verified_package(self.catalog_dir, self.images[selection], self.profile, self.boot, self.scratch) as (package, _):
+                with verified_package(self.catalog_dir, self.images[selection], self.profile, self.boot, self.scratch, log=log) as (package, _):
                     result = flash(self.board, self.profile, package, apply=action != "verify",
                                    backup_dir=state / "nand-backup", log=log, audit_tool=auditor,
                                    allow_reformat=action == "reinitialize", inherit_access=False,
@@ -370,14 +492,31 @@ class Installer:
                     raise ValueError("NAND readback was not verified")
                 return f"NAND installation verified. Previous NAND saved as {key}. Power off before removing the SD."
             except Exception as exc:
-                (state / "error.txt").write_text(str(exc) + "\n")
-                raise
+                rows = self.journal_events(key)
+                stage = next((event_label(row) for row in reversed(rows)
+                              if row["event"] in EVENT_LABELS and row["event"] not in
+                              {"flash_failed", "rollback_failed", "automatic_rollback_verified"}), "Подготовка")
+                recovery = [event_label(row) + (f": {row['error']}" if "error" in row else "") for row in rows
+                            if row["event"] in {"rollback_failed", "automatic_rollback_verified"}]
+                message = "\n".join([stage, str(exc), *recovery, f"Журнал на SD: transactions/{key}/"])
+                (state / "error.txt").write_text(message + "\n")
+                raise RuntimeError(message) from exc
             finally:
                 self.board.diagnostics = None
                 for candidate in RUNTIME.glob("*"):
                     if candidate.is_symlink():
                         candidate.unlink()
-                self.board.run("sync")
+                failed = sys.exc_info()[0] is not None
+                try:
+                    self.board.run("sync")
+                except Exception as exc:
+                    journal(log, "sync_failed", error=str(exc))
+                    if not failed:
+                        message = f"Заключительная синхронизация: {exc}\nЖурнал на SD: transactions/{key}/"
+                        (state / "error.txt").write_text(message + "\n")
+                        raise RuntimeError(message) from exc
+                finally:
+                    journal(log, "operation_finished")
 
     def progress(self):
         marker = self.scratch / "last-transaction"
@@ -417,7 +556,7 @@ def uart(installer):
         print(f"\nZynqFlash Installer 1.0 | {installer.profile.board_id}")
         address = ipv4_address(installer.board)
         print(address or "Ожидается адрес IPv4")
-        print("UART: root без пароля. Для входа по SSH из локальной сети задайте пароль в пункте 7 командой passwd.")
+        print("UART: root без пароля. Для SSH задайте пароль в пункте 7 командой zynqflash-ssh-password.")
         for number, (_, label) in enumerate(menu, 1):
             print(f"{number}. {label}")
         try:
@@ -468,9 +607,16 @@ def uart(installer):
                     if current != previous:
                         rows = installer.journal_events(current.splitlines()[0])
                         start = len(previous.splitlines()) - 1 if previous.splitlines()[0] == current.splitlines()[0] else 0
+                        latest = {}
                         for row in rows[start:]:
                             if row["event"] in EVENT_LABELS:
-                                print(event_label(row), flush=True)
+                                latest[row["event"]] = row
+                        for row in latest.values():
+                            label = event_label(row)
+                            if total := row.get("total_bytes"):
+                                count = row["processed_bytes"]
+                                label += f" — {100 * count // total}% ({count // 1024**2} / {total // 1024**2} МиБ)"
+                            print(label, flush=True)
                         previous = current
 
             thread = threading.Thread(target=monitor, daemon=True)
@@ -527,18 +673,32 @@ class WebHandler(BaseHTTPRequestHandler):
         if self.path.partition("?")[0] == "/api/status":
             job = self.installer.web_job
             requested = parse_qs(self.path.partition("?")[2]).get("job", [""])[0]
-            if not job or (job["state"] != "running" and requested != job["id"]):
-                self.json({"state": "ready"})
-                return
             marker = self.installer.scratch / "last-transaction"
             current = marker.read_text() if marker.is_file() else ""
+            if not job or (job["state"] != "running" and requested != job["id"]):
+                external = self.installer.journal_events(current)
+                try:
+                    with self.installer.operation_lock():
+                        active = False
+                except ValueError:
+                    active = True
+                finished = bool(external and external[-1]["event"] == "operation_finished")
+                if not external or (not (active and not finished) and not (finished and requested == current)):
+                    self.json({"state": "ready"})
+                    return
+                error = self.installer.records / current / "error.txt"
+                message = error.read_text() if finished and error.is_file() else ""
+                job = {"id": current, "previous": "", "action": external[0]["action"],
+                       "state": ("error" if message else "done") if finished else "running", "message": message}
             rows = self.installer.journal_events(current) if current and current != job["previous"] else []
             events = [row["event"] for row in rows]
             phase = "write" if any(line in {"writing_nand", "reading_nand"} for line in events) else "check"
             events = [event_label(row) + (f' · {row["size_bytes"]:,} байт' if "size_bytes" in row else "")
                       for row in rows if row["event"] in EVENT_LABELS]
+            events = list(dict.fromkeys(events))
             self.json({"id": job["id"], "state": job["state"], "message": job["message"],
-                       "phase": phase, "events": events[-8:]})
+                       "phase": phase, "events": events[-8:],
+                       "progress": measured_progress(job["action"], rows, job["state"])})
             return
         if self.path.startswith("/backup/"):
             key = self.path.removeprefix("/backup/")
@@ -559,20 +719,18 @@ class WebHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         installer = self.installer
-        choices = "".join(f'<option value="{key}">{escape(row["name"])}</option>'
+        choices = "".join(f'<option value="{key}" data-description="{escape(row["description"])}">{escape(row["name"])}</option>'
                           for key, row in installer.images.items())
         copies = "".join(f'<option value="{key}">{escape(installer.backup_label(key))}</option>'
                          for key in installer.backups())
-        ipv4 = ipv4_address(installer.board) or "Ожидается DHCP"
         board = installer.profile.board_id.rsplit("-", 1)[1].upper()
         memory = "1 ГиБ" if board == "V1.2" else "512 МиБ"
         free = shutil.disk_usage(installer.media).free // 1024**2
         nand_size = installer.profile.nand["geometry"]["size_bytes"] // 1024**2
         template = Path(__file__).with_name("resources").joinpath("installer.html").read_text(encoding="utf-8")
         fields = {"IMAGE_OPTIONS": choices, "BACKUP_OPTIONS": copies, "BOARD": board,
-                  "MEMORY": memory, "IP": escape(ipv4), "FREE": str(free),
-                  "NAND_SIZE": str(nand_size), "REVISION": installer.form_revision,
-                  "PROFILE": installer.profile.board_id}
+                  "MEMORY": memory, "FREE": str(free), "NAND_MODEL": escape(installer.nand_model),
+                  "NAND_SIZE": str(nand_size), "REVISION": installer.form_revision}
         self.page(re.sub(r"@@([A-Z_]+)@@", lambda match: fields[match[1]], template))
 
     def do_POST(self):
@@ -595,14 +753,7 @@ class WebHandler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid repeated form field")
             args = [form.get(name, [""])[0] for name in ("action", "selection", "confirmation")]
             action, selection, confirmation = args
-            if action == "profile":
-                if selection and selection != self.installer.profile.board_id:
-                    raise ValueError("Выбранный профиль несовместим с обнаруженной платой")
-                with self.installer.operation_lock():
-                    self.installer.check_board()
-                self.json({"message": "Совместимость профиля подтверждена"})
-                return
-            if action not in {"reinitialize", "backup", "restore", "delete", "delete-all"}:
+            if action not in {"reinitialize", "backup", "verify-backup", "restore", "delete", "delete-all"}:
                 raise ValueError("Неизвестная операция")
             if action in CONFIRMATIONS and confirmation != "yes":
                 raise ValueError("Требуется подтверждение")

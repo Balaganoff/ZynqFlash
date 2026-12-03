@@ -53,10 +53,17 @@ async function poll() {
     data.state === "done" ? "Операция завершена" : "Операция остановлена";
   byId("journal").textContent = data.events.join("\n");
   byId("result").textContent = data.message;
-  if (running) byId("progress").removeAttribute("value");
-  else byId("progress").value = data.state === "done" ? 100 : 0;
-  if (running) byId("stage-progress").removeAttribute("value");
-  else byId("stage-progress").value = data.state === "done" ? 100 : 0;
+  const progress = data.progress;
+  byId("progress").value = progress.overall_percent;
+  byId("overall-count").textContent = progress.overall_percent + "%";
+  const measured = progress.stage_percent !== null;
+  byId("stage-progress").hidden = !measured;
+  if (measured) byId("stage-progress").value = progress.stage_percent;
+  const mib = (bytes) => (bytes / (1024 ** 2)).toFixed(1);
+  byId("stage-count").textContent = measured
+    ? progress.stage_percent + "% (" + mib(progress.processed_bytes) + " / " + mib(progress.total_bytes) + " MiB)"
+    : running ? progress.label : "";
+  if (running && progress.label) byId("stage").textContent = progress.label;
   if (!running && job) {
     job = "";
     await refreshBackups();
@@ -68,8 +75,8 @@ for (const button of buttons) {
     if (busy) return;
     const action = button.dataset.action;
     const selection = action === "reinitialize" ? byId("image").value :
-      action === "profile" ? byId("profile").value : byId("backup").value;
-    if (["restore", "delete"].includes(action) && !selection) {
+      byId("backup").value;
+    if (["restore", "delete", "verify-backup"].includes(action) && !selection) {
       byId("result").textContent = "Сначала выберите резервную копию";
       return;
     }
@@ -80,20 +87,13 @@ for (const button of buttons) {
     byId("journal").textContent = "";
     byId("stage").textContent = "Запускаем операцию";
     byId("status").textContent = "Проверка";
-    byId("progress").removeAttribute("value");
+    byId("progress").value = 0;
+    byId("stage-progress").hidden = true;
     try {
       const body = new URLSearchParams({action, selection, confirmation: "yes", revision});
       const response = await fetch("/operation", {method: "POST", body});
       const data = await response.json();
       if (!response.ok) throw new Error(data.message);
-      if (action === "profile") {
-        byId("result").textContent = data.message;
-        byId("status").textContent = "Готов";
-        byId("stage").textContent = "Профиль проверен";
-        byId("progress").value = 100;
-        setBusy(false);
-        return;
-      }
       revision = data.revision;
       job = data.id;
     } catch (error) {
@@ -111,3 +111,9 @@ for (const button of buttons) {
 byId("backup").addEventListener("change", updateDownload);
 poll().catch(() => {});
 setInterval(() => poll().catch(() => {}), 1500);
+
+function updateDescription() {
+  byId("image-description").textContent = byId("image").selectedOptions[0]?.dataset.description || "";
+}
+byId("image").addEventListener("change", updateDescription);
+updateDescription();

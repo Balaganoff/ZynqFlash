@@ -22,9 +22,9 @@ from .storage import apply_profile_partitions
 SD_BOOT_SHA256 = "7b07d3b6cad1e5644debfcad2142e97dfd94fbb3560e32add1c9d4979dbaeb75"
 V12_SD_BOOT_SHA256 = "b92e87d63074471697633ce3598d20e3d4553a5c0638a00042413c054d634d20"
 OPTIONS = (
-    ("sdr", "Linux + SDR", "Stage 17 hardware WebSDR", "sdr"),
-    ("minimal", "Minimal Linux", "Buildroot with network, SSH and UART", "linux"),
-    ("developer", "Linux + Developer", "Linux with GDB server, strace, tcpdump, make and peripheral diagnostics", "linux"),
+    ("sdr", "Linux + SDR", "Linux, WebSDR, FPGA eRadioSDR v0911, драйвер АЦП, веб-приёмник и SSH.", "sdr"),
+    ("minimal", "Minimal Linux", "Минимальная Linux-система, сеть, SSH и базовые системные службы.", "linux"),
+    ("developer", "Linux + Developer", "Linux, SSH, инструменты разработки, диагностики и отладки оборудования.", "linux"),
 )
 
 
@@ -102,6 +102,7 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination, boa
         for name, output in (("prepare", "etc/init.d/S20installer"),
                              ("web", "etc/init.d/S90installer-web"), ("console", "usr/bin/zynqflash-console"),
                              ("ssh-inetd", "etc/init.d/S50dropbear"),
+                             ("ssh-state", "usr/bin/zynqflash-installer-ssh-state"),
                              ("ssh-password", "usr/bin/zynqflash-ssh-password")):
             shutil.copyfile(assets / name, tree / output)
             (tree / output).chmod(0o755)
