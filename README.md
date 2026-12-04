@@ -1,31 +1,72 @@
 # ZynqFlash Installer 1.0
 
-[Russian guide](README.ru.md) | [Technical notes](docs/INSTALLER_1_0.md) | [Bench results](reports/INSTALLER_1_0_BENCH.md)
+[Русский](README.ru.md) · [Technical notes](docs/INSTALLER_1_0.md) · [Hardware test report](reports/INSTALLER_1_0_STAGE_REPORT_RU.md)
 
-ZynqFlash installs and recovers Linux on supported Antminer S9 XC7Z010 control boards. The universal SD boots an offline installer and verifies the NAND contents after writing. The installed system runs without the card.
-
-The supported DDR configurations are 512 MiB and 1 GiB. The installer selects a profile automatically and qualifies NAND geometry, ECC, fixed offsets and the existing boot chain. The tested 1 GiB board marked V1.18 uses the V1.2 profile.
+ZynqFlash installs and recovers Linux on Antminer S9 control boards with a Zynq XC7Z010. One bootable SD card serves both 512 MiB and 1 GiB DDR configurations. Installation works offline, verifies the written NAND, and leaves a system that boots without the card.
 
 | System | Contents |
 | --- | --- |
-| Linux + SDR | FPGA eRadioSDR v0911, ADC driver, WebSDR, network and SSH. |
-| Minimal Linux | Buildroot, networking, SSH and basic system services. |
-| Linux + Developer | Minimal plus GDB server, strace, tcpdump, make and peripheral diagnostics. |
+| Linux + SDR | eRadioSDR v0911 FPGA, AD9226 driver, WebSDR, network services and SSH |
+| Minimal Linux | Compact Buildroot system with networking, SSH and basic services |
+| Linux + Developer | Minimal Linux plus GDB server, strace, tcpdump, make and peripheral diagnostics |
 
-## Write and boot the installer SD
+All three include curl, wget, htop and automatic time synchronization when a time server is reachable. The installer offers an English UART menu at 115200 8N1 and a web UI with English and Russian. It can create, verify, download, restore and delete NAND backups. Operations continue if the browser closes.
 
-1. Verify the SHA-256 of the compressed image against SHA256SUMS. On Windows use **Get-FileHash -Algorithm SHA256**. On Linux use **sha256sum -c SHA256SUMS**.
-2. Decompress the image and write the resulting .img to the whole SD. This erases the selected card. On Windows use a disk image writer. On Linux identify the target with **lsblk**, unmount its partitions and use **sudo dd if=installer.img of=/dev/sdX bs=4M conv=fsync status=progress**. Use a card of at least 4 GB. Expand the data partition for room for multiple backups.
-3. Power off, insert SD, set the jumper to SD and switch on. Use the UART menu at 115200 8N1 or HTTP at the DHCP IPv4 address shown on UART. The mDNS name is zynqflash-installer.local on clients where mDNS works. Use a trusted local network.
-4. Save any needed backups. Pick an image and confirm the installation. The existing NAND system and user data are replaced. Wait for successful NAND readback before powering off.
-5. Remove SD, switch the jumper to NAND and power on.
+## Hardware and test results
 
-## Access, data and recovery
+| Configuration | Bench evidence |
+| --- | --- |
+| V1.3, 512 MiB | Tested with Micron 256 MiB NAND. On board 00, the universal SD selected V1.3, then installed and restored SDR with readback. Audio, waterfall and the attenuator LEDs worked with an AD9226. Earlier 1A and 2B tests qualified alternative factory boot chains. |
+| V1.2, 1 GiB | Tested on board 01 and on board 4D with an existing UBIFS boot script. On 4D, automatic layout selection and all three NAND installations passed. WebSDR and the attenuator LEDs worked without an ADC. |
+| V1.18, 1 GiB | The tested board used the V1.2 profile. SDR installation, NAND boot and recovery were verified in an earlier cycle. |
 
-Set the individual root password with **passwd** on the NAND UART console. On the SD installer, enter the UART service shell through menu item 7 and use **zynqflash-ssh-password**. Use **zynqflash-ssh-key** to register a public key. SSH is available from the active Ethernet subnet. An empty password is rejected. Type **exit** to return from the service shell.
+The installer checks DDR, NAND geometry, ECC, partition layout and the existing boot chain. The board label alone does not establish compatibility.
 
-The installer can create, verify, download and restore NAND backups. Keep the SD transaction directory after a failure. The installer reports the original error and any rollback result. Recovery validates the backup checksums, hardware profile and bad-block layout. See the [recovery guide](docs/RECOVERY.md) for the expert RAM recovery path.
+## Write the SD card
 
-The NAND data volume preserves device and WebSDR settings, user files and authorized SSH keys. Temporary files, sockets and bounded logs use RAM. The system retains host keys and the entropy seed. See the technical notes for wear policy and measurement limits.
+Use a card of at least 4 GB. A 32 GB card gives more room for backups once the data partition is expanded. Writing the image erases the selected card. Obtain the image and checksum from a trusted source.
 
-WebSDR can serve both receiver and admin pages without RX frames. Real reception needs an AD9226 and a functional radio path. The earlier board 00 test confirmed hardware reception and attenuator operation. See the physical report for the scope of each test and the status of the latest image.
+### Windows
+
+1. Run `Get-FileHash -Algorithm SHA256 .\ZynqFlash-Installer-1.0-universal.img.gz` in PowerShell and compare the result with `SHA256SUMS`.
+2. Extract the `.img` with [7-Zip](https://www.7-zip.org/).
+3. Open [Win32 Disk Imager](https://sourceforge.net/projects/win32diskimager/), select the extracted image and confirm the drive letter by checking the SD capacity in Disk Management. Select **Write**.
+4. Use **Verify Only** with the same image and SD selected before expanding the data partition. If the installed version lacks this option, read an image-sized range back with a disk imaging tool and compare its SHA-256 with that of the extracted image. Eject the card safely.
+
+### Linux
+
+```sh
+sha256sum -c SHA256SUMS
+gzip -dk ZynqFlash-Installer-1.0-universal.img.gz
+lsblk -o NAME,PATH,SIZE,MODEL,TRAN,MOUNTPOINTS
+```
+
+Check the SD model and capacity, then unmount its mounted partitions. Replace `/dev/sdX` with the whole SD device, for example `/dev/mmcblk0`.
+
+```sh
+sudo dd if=ZynqFlash-Installer-1.0-universal.img of=/dev/sdX bs=4M status=progress conv=fsync
+sudo cmp -n "$(stat -c %s ZynqFlash-Installer-1.0-universal.img)" ZynqFlash-Installer-1.0-universal.img /dev/sdX
+```
+
+Compare before expanding the ext4 partition. Leave the start of both partitions unchanged.
+
+## Install, back up and connect
+
+1. Power off, insert the card, set the boot jumper to SD and switch on. Use UART or open the DHCP IPv4 address shown on UART. Where mDNS works, use `http://zynqflash-installer.local/`. Use the installer on a trusted LAN.
+2. Save and verify a backup if you need the existing data. Choose a system and confirm the installation. Installation reinitializes the NAND system and user data.
+3. Wait for successful NAND readback. Power off, remove the SD, set the jumper to NAND and power on.
+4. Use the UART maintenance shell to configure your individual SSH password or public key. The installer provides `zynqflash-ssh-password` and `zynqflash-ssh-key`. SSH is limited to the configured local subnet.
+5. For recovery, boot from SD again, choose a backup for the same board and wait for the integrity check and NAND readback. Download the transaction log if an operation fails.
+
+User and receiver settings are stored in NAND under `/data`. System logs and caches use bounded RAM filesystems. NAND mounts use `noatime`.
+
+## Known limitations
+
+- An AD9226 is required for hardware radio reception. WebSDR and its administration page can still open without ADC frames.
+- Cold RX initialization can occasionally stall. One test on 00 needed an SDR service restart. Subsequent cold boots, including after recovery, produced audio automatically.
+- The idle NAND audit measured zero erases before and after the changes on one SDR board. It did not quantify page writes or cover all profiles under load.
+- A public binary download is pending verification of redistribution rights and corresponding sources for the exact build. [Build instructions](docs/SD_INSTALLER_1.0.md).
+
+## Upstream projects
+
+See [component credits, licenses and distribution status](docs/UPSTREAM.md).

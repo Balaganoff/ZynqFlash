@@ -1,0 +1,17 @@
+# Upstream projects / Первоисточники
+
+| Component | Credits and license evidence |
+| --- | --- |
+| AMD/Xilinx Zynq and FSBL | Context and upstream source from AMD/Xilinx. License notices vary by file and version. The current upstream notices do not identify the factory-derived FSBL in this image. [Zynq-7000 guide](https://download.amd.com/docnav/documents/aem/user_guides-ug1025-zynq-secure-boot-gsg.pdf) · [AMD/Xilinx embedded software notices](https://github.com/Xilinx/embeddedsw/blob/master/license.txt) |
+| Buildroot | The Buildroot developers and package maintainers. Buildroot uses GPL-2.0-or-later. Target packages retain their own licenses. [Buildroot manual and legal-info](https://buildroot.org/downloads/manual/manual.html#legal-info) |
+| eRadioSDR v0911 | Евгений Бубнов and the contributors credited upstream. The supplied board image provides the FPGA bitstream and boot components used locally. No redistribution grant for those exact binaries was found in the project page or local vendor input. [eRadioSDR project](https://espradio.ru/eradiosdr/) |
+| OpenZynqSDRApp and OpenZynqSDR_HW | Ilya Samokhin and upstream contributors. The application credits KiwiSDR by John Seamons and Christoph Mayer, OpenWebRX and CSDR by András Retzler, and other authors in per-directory notices. Software licenses vary by component, including GPL and MIT. The open hardware sources do not establish provenance of the exact v0911 bitstream. [Application licenses](https://github.com/iliasam/OpenZynqSDRApp/blob/master/_LICENSE) · [Copyright notices](https://github.com/iliasam/OpenZynqSDRApp/blob/master/_COPYRIGHT) · [Hardware sources](https://github.com/iliasam/OpenZynqSDR_HW) |
+| Linux | Linus Torvalds, Linux contributors and AMD/Xilinx maintainers. The kernel uses GPL-2.0-only with the Linux syscall exception as documented upstream. [Xilinx Linux COPYING](https://github.com/Xilinx/linux-xlnx/blob/xlnx_rebase_v5.15_LTS_2022.2/COPYING) |
+| U-Boot | Wolfgang Denk and U-Boot contributors. U-Boot as a whole is GPL-2.0-or-later subject to per-file licensing. The vendor U-Boot binary in this image needs its matching source and configuration. [U-Boot license policy](https://github.com/u-boot/u-boot/blob/master/Licenses/README) |
+| UBI and UBIFS | Linux MTD contributors, including Artem Bityutskiy and Adrian Hunter. UBIFS is part of the Linux kernel. [UBIFS documentation](https://docs.kernel.org/filesystems/ubifs.html) · [UBIFS source and copyright](https://github.com/torvalds/linux/blob/master/fs/ubifs/super.c) |
+
+## Distribution status / Статус распространения
+
+The tested image uses the v0911 vendor boot inputs and a factory-derived FSBL. Public redistribution of the exact binaries requires documented permission or cleared replacements, plus the corresponding source, build configurations and notices for redistributable components. The project still needs a package-level notice and corresponding-source bundle for the actual Buildroot builds. See the [local assembly procedure](SD_INSTALLER_1.0.md).
+
+Проверенный образ использует загрузочные компоненты v0911 и FSBL из заводской цепочки. Для публикации нужны подтверждённые условия распространения этих конкретных бинарных файлов либо проверенные замены, а также соответствующие исходники, конфигурации и уведомления для распространяемых компонентов. Отдельно требуется комплект лицензий и исходников для точных сборок Buildroot. [Локальная сборка](SD_INSTALLER_1.0.md).
