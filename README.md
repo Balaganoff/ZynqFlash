@@ -19,7 +19,7 @@ Both include curl, wget, htop and automatic time synchronization when a time ser
 | V1.2, 1 GiB | Tested on board 01 and on board 4D with an existing UBIFS boot script. On 4D, automatic layout selection and NAND installation passed in earlier bench tests. WebSDR and the attenuator LEDs worked without an ADC. |
 | V1.18, 1 GiB | The tested board used the V1.2 profile. SDR installation, NAND boot and recovery were verified in an earlier cycle. |
 
-The installer checks DDR, NAND geometry, ECC, partition layout and the existing boot chain. The board label alone does not establish compatibility.
+The SD installer checks DDR, NAND model and geometry, ECC and partition layout. A different existing bootloader SHA-256 does not block installation: FSBL/FPGA/U-Boot are preserved and an unknown chain is recorded in the transaction log. Its ability to boot the new system without SD requires a post-installation check; hardware compatibility alone does not establish this. The known V1.2 fingerprint still selects UBIFS boot, and the preserved boot script is verified separately.
 
 ## Write the SD card
 

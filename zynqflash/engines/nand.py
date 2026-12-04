@@ -27,7 +27,7 @@ def nand_readback(ssh, device, offset, size, *, timeout=120):
         raise FlashError(f'NAND readback produced no SHA-256: /dev/{device}, offset {offset}, size {size}')
     return output[0]
 
-def qualify_boot_chain(ssh, profile, device, reference):
+def qualify_boot_chain(ssh, profile, device, reference, *, allow_unknown=False, log=None):
     installation = profile.nand['installation']
     chain = installation['boot_chain']
     offset = chain['offset_bytes']
@@ -56,6 +56,13 @@ def qualify_boot_chain(ssh, profile, device, reference):
         factory_digest = nand_readback(ssh, device, offset, chain['capacity_bytes'])
         if factory_digest == '838294ad3c7a541d3855835f67c5ad891ee127690fcfb20b1345f9add3787086':
             return 'v1.3-stock-2018-fixed-slots'
+    if allow_unknown:
+        # The SD installer preserves this area. A different miner firmware is
+        # not a hardware mismatch, but successful NAND boot is not established.
+        journal(log, 'unknown_boot_chain_preserved', device=device, offset_bytes=offset,
+                size_bytes=size, sha256=digest, reference_sha256=reference['sha256'],
+                nand_boot_verified=False)
+        return 'unknown-preserved'
     raise FlashError(
         f'Загрузочная цепочка на /dev/{device} отличается от проверенных цепочек '
         f'{profile.board_id}. Размер проверки: {size} байт. '
@@ -122,11 +129,12 @@ def write_slot(ssh,mtd,offset,image,remote):
         raise FlashError(f'slot readback hash mismatch: /dev/{mtd["device"]}, offset {offset}, size {size}')
 
 def flash(ssh,profile,directory,*,apply=False,backup_dir=None,log=None,audit_tool=None,data_snapshot=None,
-          allow_reformat=True,inherit_access=True,reset_data=False):
+          allow_reformat=True,inherit_access=True,reset_data=False,allow_unknown_boot_chain=False):
     log=log or Path('logs/stage14-flash.jsonl');data=firmware.verify(directory,profile);check_images(profile,directory,data)
     info=inspect(ssh);measured=qualify(profile,info)
     boot=Path(directory)/'boot-image.bin';m=measured['boot-area'];size=boot.stat().st_size
-    boot_compatibility=qualify_boot_chain(ssh,profile,m['device'],{'size':size,'sha256':sha256_file(boot)})
+    boot_compatibility=qualify_boot_chain(ssh,profile,m['device'],{'size':size,'sha256':sha256_file(boot)},
+                                        allow_unknown=allow_unknown_boot_chain,log=log)
     for slot in profile.nand['installation']['slots'].values():
         if not slot.get('preserve_existing'):continue
         image=Path(directory)/slot['artifact'];m=measured[slot['partition']]

@@ -25,7 +25,7 @@ from time import monotonic_ns
 from urllib.parse import parse_qs
 
 from . import backup, firmware
-from .engines.nand import check_images, flash, journal, qualify_boot_chain, require_ram, restore
+from .engines.nand import check_images, flash, journal, require_ram, restore
 from .engines.nand import (LEGACY_V12_CHAIN_SHA256, LEGACY_V12_SCRIPT_SHA256,
                            LEGACY_V12_SCRIPT_SIZE, nand_readback)
 from .hardware.detect import inspect, qualify
@@ -463,18 +463,15 @@ class Installer:
             with tarfile.open(fileobj=destination(), mode="w|") as archive:
                 archive.add(saved, arcname=selection)
 
-    def check_board(self, *, verify_boot=True):
+    def check_board(self):
         self.board.guard_write()
         info = require_ram(self.board)
-        measured = qualify(self.profile, info)
+        qualify(self.profile, info)
         if info["partition_layout"] != "current":
             raise ValueError("Unsupported installer MTD layout")
         if (info.get("nand_id") != "2c:da" or
                 str(info.get("nand_model", "")).split()[-1:] != self.profile.nand["model"].split()[-1:]):
             raise ValueError(f"Микросхема NAND не подтверждена: {info.get('nand_id', 'ID неизвестен')}, {self.nand_model}")
-        if not verify_boot:
-            return
-        qualify_boot_chain(self.board, self.profile, measured["boot-area"]["device"], self.boot)
 
     def perform(self, action, selection="", confirmation=""):
         if action not in {"verify", "backup", "verify-backup", *CONFIRMATIONS}:
@@ -509,7 +506,7 @@ class Installer:
                     backup.verify(self.records / selection / "nand-backup", log=log)
                     journal(log, "backup_verified")
                     return "Целостность резервной копии подтверждена"
-                self.check_board(verify_boot=action != "backup")
+                self.check_board()
                 if action in FLASH_ACTIONS | {"backup"}:
                     geometry = self.profile.nand["geometry"]
                     backup_size = geometry["size_bytes"] // geometry["page_data_bytes"] * (
@@ -538,9 +535,9 @@ class Installer:
                     result = flash(self.board, self.profile, package, apply=action != "verify",
                                    backup_dir=state / "nand-backup", log=log, audit_tool=auditor,
                                    allow_reformat=action == "reinitialize", inherit_access=False,
-                                   reset_data=action == "reinitialize")
+                                   reset_data=action == "reinitialize", allow_unknown_boot_chain=True)
                 if action == "verify":
-                    return "Package, board, geometry, ECC and boot compatibility verified"
+                    return "Package, board, geometry and ECC verified; existing boot chain preserved"
                 if not result.get("verified"):
                     raise ValueError("NAND readback was not verified")
                 return f"NAND installation verified. Previous NAND saved as {key}. Power off before removing the SD."

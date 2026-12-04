@@ -26,6 +26,7 @@ jobs:
       - name: Run offline ZynqFlash tests
         run: |
           python -m unittest discover -s tests -p 'test_zynqflash.py' -v
+          python -m unittest discover -s tests -p 'test_sd_installer.py' -v
           python -m unittest discover -s tests -p 'test_stage14.py' -v
           python -m unittest discover -s tests -p 'test_stage15.py' -v
           python -m unittest discover -s tests -p 'test_stage16.py' -v

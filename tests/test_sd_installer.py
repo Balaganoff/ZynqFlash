@@ -122,6 +122,18 @@ class CatalogTests(unittest.TestCase):
                     installer.perform(action, "developer", phrase)
         self.assertEqual(board.mock_calls, [])
 
+    def test_sd_verification_allows_unknown_boot_chain_in_engine(self):
+        installer = sd_installer.Installer(self.media, board=Mock())
+        with (patch.object(installer, "check_board") as check,
+              patch.object(sd_installer, "verified_package") as package,
+              patch.object(sd_installer, "flash") as flash):
+            package.return_value.__enter__.return_value = (self.media, {})
+            result = installer.perform("verify", "developer")
+        check.assert_called_once_with()
+        self.assertTrue(flash.call_args.kwargs["allow_unknown_boot_chain"])
+        self.assertFalse(flash.call_args.kwargs["apply"])
+        self.assertNotIn("boot compatibility verified", result)
+
     def test_web_rejects_get_cross_origin_and_post_replay(self):
         installer = sd_installer.Installer(self.media, board=Mock())
         installer.board.run.return_value = ""
@@ -176,6 +188,38 @@ class CatalogTests(unittest.TestCase):
 
 
 class OfflineSafetyTests(unittest.TestCase):
+    def test_unknown_boot_chain_is_logged_and_preserved_for_sd(self):
+        for board_id in sd_installer.SUPPORTED_BOARDS:
+            profile = sd_installer.BoardProfile.load(
+                Path(sd_installer.__file__).with_name("data") / (board_id + ".json"))
+            reference = {"size": 4096, "sha256": "0" * 64}
+            board = Mock()
+            with (self.subTest(board=board_id), tempfile.TemporaryDirectory() as work,
+                  patch.object(nand, "nand_readback", return_value="1" * 64)):
+                log = Path(work) / "transaction.jsonl"
+                result = nand.qualify_boot_chain(board, profile, "mtd0", reference,
+                                                 allow_unknown=True, log=log)
+                self.assertEqual(result, "unknown-preserved")
+                event = json.loads(log.read_text())
+                self.assertEqual(event["event"], "unknown_boot_chain_preserved")
+                self.assertEqual(event["sha256"], "1" * 64)
+                self.assertFalse(event["nand_boot_verified"])
+                board.assert_not_called()
+                self.assertEqual(board.mock_calls, [])
+
+    def test_sd_unknown_chain_policy_does_not_ignore_read_errors_or_bounds(self):
+        profile = sd_installer.BoardProfile.load(
+            Path(sd_installer.__file__).with_name("data") / (sd_installer.BOARD + ".json"))
+        reference = {"size": 4096, "sha256": "0" * 64}
+        with patch.object(nand, "nand_readback", side_effect=nand.FlashError("read failed")):
+            with self.assertRaisesRegex(nand.FlashError, "read failed"):
+                nand.qualify_boot_chain(Mock(), profile, "mtd0", reference, allow_unknown=True)
+        reference["size"] = profile.nand["installation"]["boot_chain"]["capacity_bytes"] + 1
+        with patch.object(nand, "nand_readback") as read:
+            with self.assertRaisesRegex(nand.FlashError, "exceeds preserved chain"):
+                nand.qualify_boot_chain(Mock(), profile, "mtd0", reference, allow_unknown=True)
+            read.assert_not_called()
+
     def test_corrected_ecc_details_are_logged_without_changing_command_output(self):
         board = sd_installer.LocalBoard()
         with tempfile.TemporaryDirectory() as work:

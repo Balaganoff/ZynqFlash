@@ -1,6 +1,8 @@
 # Installer 1.0 technical notes
 
-The universal image preserves the qualified boot chain and uses two DDR configurations. The boot script selects its FIT before Linux starts. The installer further verifies the profile against measured memory, the MTD geometry and ECC, the detected Micron NAND and the boot-chain fingerprint. Alternate stock chains are accepted only for qualified fixed slots.
+The universal image preserves the existing boot chain and uses two DDR configurations. The boot script selects its FIT before Linux starts. The installer further verifies the profile against measured memory, the MTD geometry and ECC and the detected Micron NAND. In the SD installer, an unknown boot-chain fingerprint is recorded as `unknown_boot_chain_preserved` and does not block installation. NAND read errors still fail preflight. Existing FSBL/FPGA/U-Boot, environment and BBT protection, package hashes, backup verification and slot readback remain enforced. The known V1.2 chain still selects the UBIFS catalog; its preserved bootstrap script must match the package. Other callers of the NAND engine retain strict fingerprint checks by default.
+
+A successful write/readback verifies stored contents. It does not prove that an unknown U-Boot uses the expected kernel/DTB offsets, image format and boot arguments. Cold boot without SD must be checked separately. No unknown boot chain has been physically qualified by this policy change.
 
 ## Progress and transactions
 
