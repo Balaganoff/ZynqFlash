@@ -64,7 +64,7 @@ User and receiver settings are stored in NAND under `/data`. System logs and cac
 - An AD9226 is required for hardware radio reception. WebSDR and its administration page can still open without ADC frames.
 - Cold RX initialization can occasionally stall. One test on 00 needed an SDR service restart. Subsequent cold boots, including after recovery, produced audio automatically.
 - The idle NAND audit measured zero erases before and after the changes on one SDR board. It did not quantify page writes or cover both profiles under load.
-- A public binary download is pending verification of redistribution rights and corresponding sources for the exact build. [Build instructions](docs/SD_INSTALLER_1.0.md).
+- The installer image was released on GitHub. The eRadioSDR author granted permission to use v0911 in this project; separate third-party license and corresponding-source obligations still apply. [Upstream credits](docs/UPSTREAM.md) · [Build instructions](docs/SD_INSTALLER_1.0.md).
 
 ## Upstream projects
 
