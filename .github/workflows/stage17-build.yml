@@ -2,13 +2,6 @@ name: Stage 17 SDR build
 
 on:
   workflow_dispatch:
-  push:
-    branches: [stage17-hardware-sdr]
-    paths:
-      - '.github/workflows/stage17-build.yml'
-      - 'buildroot/external/**'
-      - 'scripts/*stage14*.sh'
-      - 'tools/build_sdrdma_safe.sh'
 
 permissions:
   contents: read
