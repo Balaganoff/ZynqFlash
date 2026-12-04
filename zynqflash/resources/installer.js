@@ -1,6 +1,14 @@
 "use strict";
 
 const byId = (id) => document.getElementById(id);
+for (const button of document.querySelectorAll("[data-language]")) {
+  const language = button.dataset.language;
+  button.setAttribute("aria-pressed", String(language === document.documentElement.lang));
+  button.addEventListener("click", () => {
+    document.cookie = "zf_language=" + language + "; Path=/; Max-Age=31536000; SameSite=Lax";
+    if (language !== document.documentElement.lang) location.reload();
+  });
+}
 const buttons = [...document.querySelectorAll("[data-action]")];
 const confirmations = {
   reinitialize: () => `Установить «${byId("image").selectedOptions[0].textContent}»? Система и пользовательские данные в NAND будут удалены.`,

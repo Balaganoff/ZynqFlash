@@ -12,6 +12,15 @@ from unittest.mock import Mock, patch
 
 from zynqflash import sd_installer
 from zynqflash.engines import nand
+from zynqflash.sd_language import preferred_language, translate
+
+
+class LanguageTests(unittest.TestCase):
+    def test_browser_priority_and_manual_override(self):
+        self.assertEqual(preferred_language("", "fr, en-US;q=0.4, ru-RU;q=0.9"), "ru")
+        self.assertEqual(preferred_language("zf_language=en", "ru-RU"), "en")
+        self.assertEqual(preferred_language("", "fr, ru;q=0"), "en")
+        self.assertEqual(translate("Проверяем SHA-256 пакета", "en"), "Checking the package SHA-256")
 
 
 class LayoutSelectionTests(unittest.TestCase):

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru">
+<html lang="@@LANG@@">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ZynqFlash Installer 1.0</title>
@@ -17,6 +17,7 @@ select{border:1px solid #708498;background:#fff;color:inherit}
 .download{color:#184e69}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#40556b}
 dt{font-weight:650}dd{margin:0 0 .55rem}progress{accent-color:#16786e}
 [hidden]{display:none!important}
+[data-language][aria-pressed="true"]{font-weight:750;outline:2px solid #16786e;outline-offset:1px}
 #result{font-size:1.22rem;font-weight:700;white-space:pre-wrap;overflow-wrap:anywhere}
 dialog{max-width:28rem;border:1px solid #d6e0e9;border-radius:1rem;padding:1.25rem}
 dialog::backdrop{background:#14263a80}
@@ -25,6 +26,10 @@ dialog::backdrop{background:#14263a80}
 <script src="/installer.js" defer></script>
 <main data-revision="@@REVISION@@">
 <h1>ZynqFlash Installer 1.0</h1>
+<div role="group" aria-label="Language">
+<button type="button" data-language="ru" lang="ru">Русский</button>
+<button type="button" data-language="en" lang="en">English</button>
+</div>
 <div class="grid">
 <section>
 <h2>Прошивка NAND</h2>

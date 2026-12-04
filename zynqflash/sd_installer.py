@@ -31,6 +31,7 @@ from .engines.nand import (LEGACY_V12_CHAIN_SHA256, LEGACY_V12_SCRIPT_SHA256,
 from .hardware.detect import inspect, qualify
 from .manifest import sha256_file
 from .profile import BoardProfile
+from .sd_language import preferred_language, translate
 
 BOARD = "antminer-s9-xc7010-v1.3"
 SUPPORTED_BOARDS = ("antminer-s9-xc7010-v1.2", BOARD)
@@ -434,13 +435,15 @@ class Installer:
                        if IDENTIFIER.fullmatch(p.name) and not p.is_symlink()
                        and (p / "nand-backup/backup-manifest.json").is_file()), reverse=True)
 
-    def backup_label(self, key):
+    def backup_label(self, key, language="en"):
         directory = self.records / key / "nand-backup"
         manifest = json.loads((directory / "backup-manifest.json").read_text())
         date = datetime.fromisoformat(manifest["created_utc"])
-        created = date.strftime("%Y-%m-%d %H:%M UTC") if date.year >= 2020 else "Date unavailable"
+        unknown_date = "Время создания неизвестно" if language == "ru" else "Date unavailable"
+        created = date.strftime("%Y-%m-%d %H:%M UTC") if date.year >= 2020 else unknown_date
         size = sum(path.stat().st_size for path in directory.iterdir() if path.is_file())
-        return f"{created} · {manifest['board_profile']} · {size // 1024**2} MiB"
+        unit = "МиБ" if language == "ru" else "MiB"
+        return f"{created} · {manifest['board_profile']} · {size // 1024**2} {unit}"
 
     @contextmanager
     def operation_lock(self):
@@ -597,22 +600,22 @@ def ipv4_address(board):
 
 def uart(installer):
     menu = (
-        ("reinitialize", "Установить прошивку"), ("backup", "Создать резервную копию"),
-        ("restore", "Восстановить резервную копию"), ("delete", "Удалить выбранную копию"),
-        ("delete-all", "Удалить все копии"), ("progress", "Состояние устройства"),
-        ("shell", "Сервисная консоль root. Возврат в меню — exit"),
+        ("reinitialize", "Install firmware"), ("backup", "Create a backup"),
+        ("restore", "Restore a backup"), ("delete", "Delete selected backup"),
+        ("delete-all", "Delete all backups"), ("progress", "Device status"),
+        ("shell", "Root maintenance shell. Type exit to return to the menu."),
     )
     while True:
         print(f"\nZynqFlash Installer 1.0 | {installer.profile.board_id}")
         address = ipv4_address(installer.board)
-        print(address or "Ожидается адрес IPv4")
-        print("UART: root без пароля. Для SSH задайте пароль в пункте 7 командой zynqflash-ssh-password.")
+        print(address or "Waiting for an IPv4 address")
+        print("UART root access is available. For SSH, set a password using zynqflash-ssh-password in menu option 7.")
         for number, (_, label) in enumerate(menu, 1):
             print(f"{number}. {label}")
         try:
-            choice = input("Выберите действие: ").strip()
+            choice = input("Select an action: ").strip()
             if not choice.isdecimal() or not 1 <= int(choice) <= len(menu):
-                print("Введите номер пункта меню")
+                print("Enter a menu item number.")
                 continue
             action, label = menu[int(choice) - 1]
             print(label, flush=True)
@@ -621,7 +624,7 @@ def uart(installer):
                 continue
             if action == "progress":
                 events = installer.progress().splitlines()[1:]
-                print("\n".join(EVENT_LABELS[e] for e in events if e in EVENT_LABELS) or "Готов")
+                print(translate("\n".join(EVENT_LABELS[e] for e in events if e in EVENT_LABELS), "en") or "Ready")
                 continue
             selection = ""
             if action in {"reinitialize", "restore", "delete"}:
@@ -629,24 +632,24 @@ def uart(installer):
                            if action != "reinitialize" else
                            [(key, row["name"]) for key, row in installer.images.items()])
                 if not choices:
-                    print("Нет доступных копий")
+                    print("No backups available.")
                     continue
                 for number, (_, name) in enumerate(choices, 1):
                     print(f"{number}. {name}")
-                choice = input("Выберите номер или нажмите Enter для отмены: ").strip()
+                choice = input("Select a number or press Enter to cancel: ").strip()
                 if not choice.isdecimal() or not 1 <= int(choice) <= len(choices):
                     continue
                 selection, name = choices[int(choice) - 1]
-                print(f"Выбрано — {name}")
+                print(f"Selected: {name}")
             phrase = CONFIRMATIONS.get(action, "")
             if phrase:
-                warning = ("Система и пользовательские данные в NAND будут заменены."
-                           if action in {"reinitialize", "restore"} else "Копии будут удалены с карты.")
+                warning = ("The system and user data in NAND will be replaced."
+                           if action in {"reinitialize", "restore"} else "The selected backups will be removed from the card.")
                 print(warning)
-                if input("Подтвердить? [y/N]: ").strip().lower() != "y":
-                    print("Отменено")
+                if input("Confirm? [y/N]: ").strip().lower() != "y":
+                    print("Cancelled.")
                     continue
-            print("Операция началась. Оставьте питание и SD подключёнными.", flush=True)
+            print("Operation started. Leave the power and SD card connected.", flush=True)
             done = threading.Event()
             previous = installer.progress()
 
@@ -662,10 +665,10 @@ def uart(installer):
                             if row["event"] in EVENT_LABELS:
                                 latest[row["event"]] = row
                         for row in latest.values():
-                            label = event_label(row)
+                            label = translate(event_label(row), "en")
                             if total := row.get("total_bytes"):
                                 count = row["processed_bytes"]
-                                label += f" — {100 * count // total}% ({count // 1024**2} / {total // 1024**2} МиБ)"
+                                label += f" — {100 * count // total}% ({count // 1024**2} / {total // 1024**2} MiB)"
                             print(label, flush=True)
                         previous = current
 
@@ -673,16 +676,16 @@ def uart(installer):
             thread.start()
             try:
                 installer.perform(action, selection, phrase)
-                print("Операция завершена успешно")
+                print("Operation completed successfully.")
                 if action in {"reinitialize", "restore"}:
-                    print("NAND проверена. Выключите питание, извлеките SD-карту, переключите перемычку на NAND и включите плату.")
+                    print("NAND verified. Power off, remove the SD card, switch the jumper to NAND, then power on.")
             finally:
                 done.set()
                 thread.join()
         except EOFError:
             return
         except Exception as exc:
-            print(f"Ошибка: {exc}")
+            print(f"Error: {translate(str(exc), 'en')}")
 
 
 class WebHandler(BaseHTTPRequestHandler):
@@ -710,14 +713,16 @@ class WebHandler(BaseHTTPRequestHandler):
         self.send_content(body, "text/html; charset=utf-8", code)
 
     def do_GET(self):
+        language = preferred_language(self.headers.get("Cookie", ""), self.headers.get("Accept-Language", ""))
         if self.path == "/installer.js":
-            self.send_content(Path(__file__).with_name("resources").joinpath("installer.js").read_text(encoding="utf-8"),
+            script = Path(__file__).with_name("resources").joinpath("installer.js").read_text(encoding="utf-8")
+            self.send_content(translate(script, language),
                               "text/javascript; charset=utf-8")
             return
         if self.path == "/api/backups":
             installer = self.installer
             self.json({"free": shutil.disk_usage(installer.media).free // 1024**2,
-                       "copies": [{"key": key, "label": installer.backup_label(key)}
+                       "copies": [{"key": key, "label": installer.backup_label(key, language)}
                                   for key in installer.backups()]})
             return
         if self.path.partition("?")[0] == "/api/status":
@@ -746,9 +751,11 @@ class WebHandler(BaseHTTPRequestHandler):
             events = [event_label(row) + (f' · {row["size_bytes"]:,} байт' if "size_bytes" in row else "")
                       for row in rows if row["event"] in EVENT_LABELS]
             events = list(dict.fromkeys(events))
-            self.json({"id": job["id"], "state": job["state"], "message": job["message"],
-                       "phase": phase, "events": events[-8:],
-                       "progress": measured_progress(job["action"], rows, job["state"])})
+            progress = measured_progress(job["action"], rows, job["state"])
+            progress["label"] = translate(progress["label"], language)
+            self.json({"id": job["id"], "state": job["state"], "message": translate(job["message"], language),
+                       "phase": phase, "events": [translate(event, language) for event in events[-8:]],
+                       "progress": progress})
             return
         if self.path.startswith("/backup/"):
             key = self.path.removeprefix("/backup/")
@@ -763,30 +770,32 @@ class WebHandler(BaseHTTPRequestHandler):
                 self.installer.download_backup(key, destination)
             except (ValueError, OSError) as exc:
                 if not isinstance(exc, (BrokenPipeError, ConnectionResetError)):
-                    self.page("<p>" + escape(str(exc)) + "</p>", 409)
+                    self.page("<p>" + escape(translate(str(exc), language)) + "</p>", 409)
             return
         if self.path != "/":
             self.send_error(404)
             return
         installer = self.installer
-        choices = "".join(f'<option value="{key}" data-description="{escape(row["description"])}">{escape(row["name"])}</option>'
+        choices = "".join(f'<option value="{key}" data-description="{escape(translate(row["description"], language))}">{escape(row["name"])}</option>'
                           for key, row in installer.images.items())
-        copies = "".join(f'<option value="{key}">{escape(installer.backup_label(key))}</option>'
+        copies = "".join(f'<option value="{key}">{escape(installer.backup_label(key, language))}</option>'
                          for key in installer.backups())
         board = installer.profile.board_id.rsplit("-", 1)[1].upper()
         memory = "1 ГиБ" if board == "V1.2" else "512 МиБ"
         free = shutil.disk_usage(installer.media).free // 1024**2
         nand_size = installer.profile.nand["geometry"]["size_bytes"] // 1024**2
         template = Path(__file__).with_name("resources").joinpath("installer.html").read_text(encoding="utf-8")
-        fields = {"IMAGE_OPTIONS": choices, "BACKUP_OPTIONS": copies, "BOARD": board,
-                  "MEMORY": memory, "FREE": str(free), "NAND_MODEL": escape(installer.nand_model),
+        fields = {"IMAGE_OPTIONS": choices, "BACKUP_OPTIONS": copies, "BOARD": board, "LANG": language,
+                  "MEMORY": translate(memory, language), "FREE": str(free),
+                  "NAND_MODEL": escape(translate(installer.nand_model, language)),
                   "NAND_SIZE": str(nand_size), "REVISION": installer.form_revision}
-        self.page(re.sub(r"@@([A-Z_]+)@@", lambda match: fields[match[1]], template))
+        self.page(re.sub(r"@@([A-Z_]+)@@", lambda match: fields[match[1]], translate(template, language)))
 
     def do_POST(self):
         if self.path != "/operation":
             self.send_error(404)
             return
+        language = preferred_language(self.headers.get("Cookie", ""), self.headers.get("Accept-Language", ""))
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 4096 or self.headers.get_content_type() != "application/x-www-form-urlencoded":
@@ -809,14 +818,14 @@ class WebHandler(BaseHTTPRequestHandler):
                 raise ValueError("Требуется подтверждение")
             with self.installer.form_lock:
                 if form.get("revision", [""])[0] != self.installer.form_revision:
-                    self.json({"message": "Форма устарела. Откройте страницу заново"}, 409)
+                    self.json({"message": translate("Форма устарела. Откройте страницу заново", language)}, 409)
                     return
                 identifier = self.installer.start_web_job(action, selection, CONFIRMATIONS.get(action, ""))
                 self.installer.form_revision = str(monotonic_ns())
                 revision = self.installer.form_revision
             self.json({"id": identifier, "revision": revision}, 202)
         except Exception as exc:
-            self.json({"message": str(exc)}, 400)
+            self.json({"message": translate(str(exc), language)}, 400)
 
 
 def main():
