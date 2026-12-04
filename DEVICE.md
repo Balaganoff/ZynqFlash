@@ -10,7 +10,7 @@
 | NAND | Micron MT29F2G08ABAEAWP, 256 MiB, 2048+64, 128 KiB erase | ECC/OOB несовместимость между путями описана в reports/ECC_FINAL.md |
 | NAND map | mtd0 32 MiB blocks 0–255; mtd1 233,963,520 bytes blocks 256–2040; хвост 2041–2047 вне разделов | Подтверждено для установленной конфигурации, не универсально |
 | Boot | NAND: BootROM → FSBL/PL → U-Boot 2022.01 → boot.scr → UBI/UBIFS | Автозагрузка без SD отражена в Stage10/11 физических отчётах |
-| Ethernet | GEM0/macb, PHY addr 1, 1 Gbit/s test; host наблюдался как 192.168.1.53 | DHCP/IP может измениться |
+| Ethernet | GEM0/macb, PHY addr 1, 1 Gbit/s test; адрес определяется локальной сетью | DHCP/IP может измениться |
 | UART | Host `/dev/ttyUSB0`, 115200 8N1, `tools/uartctl.py` | Один serial client за раз |
 | SD | 16 GB, исторически MBR FAT+ext4 | Удалялась для cold boot; не использовать как текущую rootfs |
 | SDR DMA | Исторический v11; DDR reserve 0x1f400000–0x1f5fffff в тестированном DT | RF ADC/TX не подтверждены |
