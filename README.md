@@ -69,3 +69,9 @@ User and receiver settings are stored in NAND under `/data`. System logs and cac
 ## Upstream projects
 
 See [component credits, licenses and distribution status](docs/UPSTREAM.md).
+
+## Installer screens
+
+![Installer web interface on Antminer S9 V1.3](docs/images/installer-web.png)
+
+![Actual UART menu output captured on Antminer S9 V1.3](docs/images/installer-uart.png)

@@ -9,3 +9,9 @@
 Публичный образ будет доступен после подтверждения условий распространения конкретных загрузочных компонентов и FPGA. Инструкция и результаты испытаний подготовлены в репозитории проекта.
 
 Проект использует работы eRadioSDR Евгения Бубнова, OpenZynqSDRApp и OpenZynqSDR_HW, KiwiSDR, OpenWebRX, Buildroot, Linux и U-Boot. [Первоисточники и лицензии](UPSTREAM.md).
+
+## Интерфейс на Antminer S9 V1.3
+
+![Веб-интерфейс установщика](images/installer-web.png)
+
+![Вывод меню UART](images/installer-uart.png)

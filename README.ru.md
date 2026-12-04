@@ -69,3 +69,9 @@ sudo cmp -n "$(stat -c %s ZynqFlash-Installer-1.0-universal.img)" ZynqFlash-Inst
 ## Первоисточники
 
 [Авторы компонентов, лицензии и статус распространения](docs/UPSTREAM.md).
+
+## Интерфейс установщика
+
+![Веб-интерфейс установщика на Antminer S9 V1.3](docs/images/installer-web.png)
+
+![Фактический вывод меню UART на Antminer S9 V1.3](docs/images/installer-uart.png)
