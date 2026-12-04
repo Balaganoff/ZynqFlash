@@ -22,9 +22,8 @@ from .storage import apply_profile_partitions
 SD_BOOT_SHA256 = "7b07d3b6cad1e5644debfcad2142e97dfd94fbb3560e32add1c9d4979dbaeb75"
 V12_SD_BOOT_SHA256 = "b92e87d63074471697633ce3598d20e3d4553a5c0638a00042413c054d634d20"
 OPTIONS = (
-    ("sdr", "Linux + SDR", "Linux, WebSDR, FPGA eRadioSDR v0911, драйвер АЦП, веб-приёмник и SSH.", "sdr"),
-    ("minimal", "Minimal Linux", "Минимальная Linux-система, сеть, SSH и базовые системные службы.", "linux"),
     ("developer", "Linux + Developer", "Linux, SSH, инструменты разработки, диагностики и отладки оборудования.", "linux"),
+    ("sdr", "Linux + SDR", "Linux, WebSDR, FPGA eRadioSDR v0911, драйвер АЦП, веб-приёмник и SSH.", "sdr"),
 )
 
 
@@ -32,7 +31,7 @@ def run(*command):
     subprocess.run([str(item) for item in command], check=True)
 
 
-def prepare(installer, minimal, developer, kernel, dtb, inputs, destination, board=BOARD, *, legacy=False):
+def prepare(installer, developer, kernel, dtb, inputs, destination, board=BOARD, *, legacy=False):
     data_dir = Path(__file__).with_name("data")
     profile = BoardProfile.load(data_dir / (BOARD + ".json"))
     v12 = board == SUPPORTED_BOARDS[0]
@@ -88,9 +87,8 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination, boa
             overlay = "buildroot/external/board/zynqflash/overlay"
             shutil.copytree(original_root / overlay, scratch / overlay)
             packages = {"sdr": sdr_input}
-            for kind, tree in (("minimal", minimal), ("developer", developer)):
-                packages[kind] = builder.build(profile, "linux", scratch / kind,
-                                               prebuilt=tree, boot_reference=reference)
+            packages["developer"] = builder.build(profile, "linux", scratch / "developer",
+                                                  prebuilt=developer, boot_reference=reference)
         finally:
             builder.ROOT = original_root
         rows = []
@@ -175,7 +173,7 @@ def prepare(installer, minimal, developer, kernel, dtb, inputs, destination, boa
         run("dumpimage", "-l", boot / "installer.itb")
 
 
-def prepare_universal(installer, minimal, developer, kernel, dtb, inputs, destination):
+def prepare_universal(installer, developer, kernel, dtb, inputs, destination):
     """Assemble the common-FSBL candidate for hardware qualification."""
     destination.mkdir(parents=True)
     boot, images = destination / "boot", destination / "data/images"
@@ -185,13 +183,13 @@ def prepare_universal(installer, minimal, developer, kernel, dtb, inputs, destin
         for board in SUPPORTED_BOARDS:
             revision = board.rsplit("-", 1)[1].upper()
             stage = Path(temporary) / revision
-            prepare(installer, minimal, developer, kernel, dtb, inputs / revision, stage, board)
+            prepare(installer, developer, kernel, dtb, inputs / revision, stage, board)
             (stage / "data/images").rename(images / board)
             shutil.copyfile(stage / "boot/installer.itb", boot / f"installer-{revision}.itb")
             if revision == "V1.2":
                 shutil.copyfile(stage / "boot/BOOT.BIN", boot / "BOOT.BIN")
                 legacy_stage = Path(temporary) / "V1.2-UBIFS"
-                prepare(installer, minimal, developer, kernel, dtb, inputs / revision,
+                prepare(installer, developer, kernel, dtb, inputs / revision,
                         legacy_stage, board, legacy=True)
                 (legacy_stage / "data/images").rename(images / board / "legacy-ubifs")
                 shutil.copyfile(legacy_stage / "boot/installer.itb", boot / "installer-V1.2-UBIFS.itb")
@@ -227,7 +225,7 @@ echo ZynqFlash installer stopped: DDR or image validation failed
 
 def main():
     command = argparse.ArgumentParser()
-    for name in ("installer", "minimal", "developer", "kernel", "dtb", "inputs", "destination"):
+    for name in ("installer", "developer", "kernel", "dtb", "inputs", "destination"):
         command.add_argument(name, type=Path)
     command.add_argument("--board", choices=(*SUPPORTED_BOARDS, "universal-bench"), default=BOARD)
     args = vars(command.parse_args())

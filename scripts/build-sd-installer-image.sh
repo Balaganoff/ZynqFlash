@@ -13,15 +13,14 @@ mkdir -p "$out"
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-1788535917}
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
-for kind in installer minimal developer; do
+for kind in installer developer; do
     mkdir "$scratch/$kind"
     tar -xf "$artifacts/sd-userspace-$kind/userspace-$kind.tar.gz" -C "$scratch/$kind"
 done
 kernel="$artifacts/sd-kernel/partitioned-kernel/zImage"
 dtb="$artifacts/sd-kernel/nand-install/nand-system.dtb"
-python3 -m zynqflash.sd_image "$scratch/installer" "$scratch/minimal" "$scratch/developer" \
+python3 -m zynqflash.sd_image "$scratch/installer" "$scratch/developer" \
     "$kernel" "$dtb" "$inputs" "$scratch/stage" --board "$board"
-
 truncate -s 256M "$scratch/fat.img"
 mkfs.vfat -F 32 -i 5a463130 -n ZYNQFLASH "$scratch/fat.img"
 for file in "$scratch/stage/boot/"*; do

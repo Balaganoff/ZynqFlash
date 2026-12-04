@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-kind=${1:?select installer, minimal or developer}
+kind=${1:?select installer or developer}
 output="$PWD/build/sd-userspace/$kind"
 mkdir -p "$output"
 args=(-C buildroot/upstream "O=$output" "BR2_EXTERNAL=$PWD/buildroot/external")
@@ -20,7 +20,6 @@ case "$kind" in
         option BR2_PACKAGE_I2C_TOOLS BR2_PACKAGE_LIBGPIOD BR2_PACKAGE_LIBGPIOD_TOOLS
         option BR2_PACKAGE_MAKE BR2_PACKAGE_FILE
         ;;
-    minimal) ;;
     *) printf 'Unknown userspace: %s\n' "$kind" >&2; exit 2 ;;
 esac
 if [[ "$kind" != installer ]]; then

@@ -92,23 +92,23 @@ class CatalogTests(unittest.TestCase):
             "format": "zynqflash-sd-catalog-v1",
             "board": sd_installer.BOARD,
             "boot_reference": {"size": 4096, "sha256": "0" * 64},
-            "images": [{"id": "minimal", "name": "Minimal Linux", "description": "Linux",
-                        "file": "minimal.pkg", "sha256": "1" * 64, "size": 10, "variant": "linux"}],
+            "images": [{"id": "developer", "name": "Linux + Developer", "description": "Linux",
+                        "file": "developer.pkg", "sha256": "1" * 64, "size": 10, "variant": "linux"}],
         }))
 
     def test_catalog_rejects_path_traversal(self):
         catalog = json.loads(self.catalog.read_text())
-        catalog["images"][0]["file"] = "../minimal.pkg"
+        catalog["images"][0]["file"] = "../developer.pkg"
         self.catalog.write_text(json.dumps(catalog))
         with self.assertRaisesRegex(ValueError, "package name"):
             sd_installer.load_catalog(self.catalog.parent)
 
     def test_catalog_rejects_package_hash_mismatch_before_extraction(self):
         installer = sd_installer.Installer(self.media)
-        (self.catalog.parent / "minimal.pkg").write_bytes(b"0123456789")
+        (self.catalog.parent / "developer.pkg").write_bytes(b"0123456789")
         with patch.object(sd_installer.firmware, "unpack") as unpack:
             with self.assertRaisesRegex(ValueError, "SHA-256"):
-                with sd_installer.verified_package(self.catalog.parent, installer.images["minimal"],
+                with sd_installer.verified_package(self.catalog.parent, installer.images["developer"],
                                                     installer.profile, installer.boot, installer.scratch):
                     self.fail("corrupt package passed verification")
             unpack.assert_not_called()
@@ -119,7 +119,7 @@ class CatalogTests(unittest.TestCase):
         for action, phrase in [("install", ""), ("reinitialize", "INSTALL"), ("restore", "INSTALL")]:
             with self.subTest(action=action):
                 with self.assertRaisesRegex(ValueError, "Confirmation"):
-                    installer.perform(action, "minimal", phrase)
+                    installer.perform(action, "developer", phrase)
         self.assertEqual(board.mock_calls, [])
 
     def test_web_rejects_get_cross_origin_and_post_replay(self):
@@ -139,7 +139,7 @@ class CatalogTests(unittest.TestCase):
             worker = threading.Thread(target=server.serve_forever)
             worker.start()
             try:
-                body = f"action=reinitialize&selection=minimal&confirmation=yes&revision={installer.form_revision}"
+                body = f"action=reinitialize&selection=developer&confirmation=yes&revision={installer.form_revision}"
                 headers = {"Host": "127.0.0.1", "Origin": "http://127.0.0.1",
                            "Content-Type": "application/x-www-form-urlencoded"}
 
@@ -161,7 +161,7 @@ class CatalogTests(unittest.TestCase):
                 self.assertTrue(entered.wait(2))
                 self.assertFalse(release.is_set())
                 self.assertEqual(request("POST", headers), 409)
-                installer.perform.assert_called_once_with("reinitialize", "minimal", "ERASE DATA")
+                installer.perform.assert_called_once_with("reinitialize", "developer", "ERASE DATA")
                 conn = HTTPConnection(*server.server_address)
                 try:
                     conn.request("GET", "/api/status")

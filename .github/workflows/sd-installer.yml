@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [installer, minimal, developer]
+        kind: [installer, developer]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

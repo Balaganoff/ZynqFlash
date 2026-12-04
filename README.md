@@ -6,18 +6,17 @@ ZynqFlash installs and recovers Linux on Antminer S9 control boards with a Zynq 
 
 | System | Contents |
 | --- | --- |
+| Linux + Developer | Ethernet, DHCP, SSH, GPIO and I²C diagnostics, devmem, GDB server, strace, tcpdump and GNU Make. |
 | Linux + SDR | eRadioSDR v0911 FPGA, AD9226 driver, WebSDR, network services and SSH |
-| Minimal Linux | Compact Buildroot system with networking, SSH and basic services |
-| Linux + Developer | Minimal Linux plus GDB server, strace, tcpdump, make and peripheral diagnostics |
 
-All three include curl, wget, htop and automatic time synchronization when a time server is reachable. The installer offers an English UART menu at 115200 8N1 and a web UI with English and Russian. It can create, verify, download, restore and delete NAND backups. Operations continue if the browser closes.
+Both include curl, wget, htop and automatic time synchronization when a time server is reachable. The installer offers an English UART menu at 115200 8N1 and a web UI with English and Russian. It can create, verify, download, restore and delete NAND backups. Operations continue if the browser closes.
 
 ## Hardware and test results
 
 | Configuration | Bench evidence |
 | --- | --- |
 | V1.3, 512 MiB | Tested with Micron 256 MiB NAND. On board 00, the universal SD selected V1.3, then installed and restored SDR with readback. Audio, waterfall and the attenuator LEDs worked with an AD9226. Earlier 1A and 2B tests qualified alternative factory boot chains. |
-| V1.2, 1 GiB | Tested on board 01 and on board 4D with an existing UBIFS boot script. On 4D, automatic layout selection and all three NAND installations passed. WebSDR and the attenuator LEDs worked without an ADC. |
+| V1.2, 1 GiB | Tested on board 01 and on board 4D with an existing UBIFS boot script. On 4D, automatic layout selection and NAND installation passed in earlier bench tests. WebSDR and the attenuator LEDs worked without an ADC. |
 | V1.18, 1 GiB | The tested board used the V1.2 profile. SDR installation, NAND boot and recovery were verified in an earlier cycle. |
 
 The installer checks DDR, NAND geometry, ECC, partition layout and the existing boot chain. The board label alone does not establish compatibility.
@@ -64,7 +63,7 @@ User and receiver settings are stored in NAND under `/data`. System logs and cac
 
 - An AD9226 is required for hardware radio reception. WebSDR and its administration page can still open without ADC frames.
 - Cold RX initialization can occasionally stall. One test on 00 needed an SDR service restart. Subsequent cold boots, including after recovery, produced audio automatically.
-- The idle NAND audit measured zero erases before and after the changes on one SDR board. It did not quantify page writes or cover all profiles under load.
+- The idle NAND audit measured zero erases before and after the changes on one SDR board. It did not quantify page writes or cover both profiles under load.
 - A public binary download is pending verification of redistribution rights and corresponding sources for the exact build. [Build instructions](docs/SD_INSTALLER_1.0.md).
 
 ## Upstream projects
