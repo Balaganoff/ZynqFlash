@@ -6,8 +6,8 @@ ZynqFlash installs and recovers Linux on Antminer S9 control boards with a Zynq 
 
 | System | Contents |
 | --- | --- |
-| Linux + Developer | Ethernet, DHCP, SSH, GPIO and I²C diagnostics, devmem, GDB server, strace, tcpdump and GNU Make. |
 | Linux + SDR | eRadioSDR v0911 FPGA, AD9226 driver, WebSDR, network services and SSH |
+| Linux + Developer | Ethernet, DHCP, SSH, GPIO and I²C diagnostics, devmem, GDB server, strace, tcpdump and GNU Make. |
 
 Both include curl, wget, htop and automatic time synchronization when a time server is reachable. The installer offers an English UART menu at 115200 8N1 and a web UI with English and Russian. It can create, verify, download, restore and delete NAND backups. Operations continue if the browser closes.
 

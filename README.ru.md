@@ -6,8 +6,8 @@ ZynqFlash устанавливает и восстанавливает Linux н�
 
 | Система | Состав |
 | --- | --- |
-| Linux + Developer | Ethernet, DHCP, SSH, диагностика GPIO, I²C и регистров, GDB server, strace, tcpdump и GNU Make. |
 | Linux + SDR | FPGA eRadioSDR v0911, драйвер AD9226, WebSDR, сеть и SSH |
+| Linux + Developer | Ethernet, DHCP, SSH, диагностика GPIO, I²C и регистров, GDB server, strace, tcpdump и GNU Make. |
 
 Во всех сборках есть curl, wget, htop и автоматическая синхронизация времени при доступном NTP. Установщик предлагает английское UART-меню на 115200 8N1 и веб-интерфейс с русским и английским. Копии NAND можно создавать, проверять, скачивать, восстанавливать и удалять. Закрытие браузера не прерывает операцию.
 

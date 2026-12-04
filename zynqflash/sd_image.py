@@ -22,8 +22,8 @@ from .storage import apply_profile_partitions
 SD_BOOT_SHA256 = "7b07d3b6cad1e5644debfcad2142e97dfd94fbb3560e32add1c9d4979dbaeb75"
 V12_SD_BOOT_SHA256 = "b92e87d63074471697633ce3598d20e3d4553a5c0638a00042413c054d634d20"
 OPTIONS = (
-    ("developer", "Linux + Developer", "Linux, SSH, инструменты разработки, диагностики и отладки оборудования.", "linux"),
     ("sdr", "Linux + SDR", "Linux, WebSDR, FPGA eRadioSDR v0911, драйвер АЦП, веб-приёмник и SSH.", "sdr"),
+    ("developer", "Linux + Developer", "Linux, SSH, инструменты разработки, диагностики и отладки оборудования.", "linux"),
 )
 
 
