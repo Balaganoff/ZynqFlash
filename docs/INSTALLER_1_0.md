@@ -4,6 +4,10 @@ The universal image preserves the existing boot chain and uses two DDR configura
 
 A successful write/readback verifies stored contents. It does not prove that an unknown U-Boot uses the expected kernel/DTB offsets, image format and boot arguments. Cold boot without SD must be checked separately. No unknown boot chain has been physically qualified by this policy change.
 
+Release 1.0.1 packages the user-tested corrected image as `.img.gz`. The uncompressed image SHA-256 is `3ec323b1fd008591f0b961733149ad0bf93592403ea85f3bc368f133178f1b26`; it matches the image rebuilt from the original release and the three corrected installer FITs. The user confirmed that this image works. This confirmation does not extend the earlier bench measurements to every bootloader or hardware revision. Installed firmware packages, kernel, DTBs, BOOT.BIN and BOOT.SCR are unchanged.
+
+The image is repackaged from the supplied ZIP by `scripts/package-tested-image.py`, which validates the exact raw image hash and then verifies gzip decompression. The release workflow publishes the `.img.gz` and `SHA256SUMS`. The image payload remains the tested Installer 1.0 build with the boot-chain fix.
+
 ## Progress and transactions
 
 The API reports actual bytes for the package hash, NAND backup, backup verification and system volume readback. For destructive UBI installation the counter is the number of eraseblock positions already traversed, including skipped bad blocks, multiplied by eraseblock size. Its denominator is the entire root MTD partition. It does not represent payload bytes programmed. Restoration credits each root or boot region after its readback passes. The overall scale gives equal weight to the ordered workflow checkpoints for the chosen operation. This represents completion of the documented workflow. Stages without a reliable counter display their activity without an animated percentage. The overall scale reaches 100 only after success.

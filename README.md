@@ -2,6 +2,8 @@
 
 [Русский](README.ru.md) · [Technical notes](docs/INSTALLER_1_0.md) · [Hardware test report](reports/INSTALLER_1_0_STAGE_REPORT_RU.md)
 
+[Download the corrected universal SD image — release 1.0.1](https://github.com/Balaganoff/ZynqFlash/releases/tag/v1.0.1). This image no longer stops installation solely because the existing NAND boot-chain SHA-256 is unknown. The user confirmed that this exact corrected image works. The firmware payloads are unchanged.
+
 ZynqFlash installs and recovers Linux on Antminer S9 control boards with a Zynq XC7Z010. One bootable SD card serves both 512 MiB and 1 GiB DDR configurations. Installation works offline, verifies the written NAND, and leaves a system that boots without the card.
 
 | System | Contents |
@@ -27,7 +29,7 @@ Use a card of at least 4 GB. A 32 GB card gives more room for backups once the d
 
 ### Windows
 
-1. Run `Get-FileHash -Algorithm SHA256 .\ZynqFlash-Installer-1.0-universal.img.gz` in PowerShell and compare the result with `SHA256SUMS`.
+1. Run `Get-FileHash -Algorithm SHA256 .\ZynqFlash-Installer-1.0.1-universal.img.gz` in PowerShell and compare the result with `SHA256SUMS`.
 2. Extract the `.img` with [7-Zip](https://www.7-zip.org/).
 3. Open [Win32 Disk Imager](https://sourceforge.net/projects/win32diskimager/), select the extracted image and confirm the drive letter by checking the SD capacity in Disk Management. Select **Write**.
 4. Use **Verify Only** with the same image and SD selected before expanding the data partition. If the installed version lacks this option, read an image-sized range back with a disk imaging tool and compare its SHA-256 with that of the extracted image. Eject the card safely.
@@ -36,15 +38,15 @@ Use a card of at least 4 GB. A 32 GB card gives more room for backups once the d
 
 ```sh
 sha256sum -c SHA256SUMS
-gzip -dk ZynqFlash-Installer-1.0-universal.img.gz
+gzip -dk ZynqFlash-Installer-1.0.1-universal.img.gz
 lsblk -o NAME,PATH,SIZE,MODEL,TRAN,MOUNTPOINTS
 ```
 
 Check the SD model and capacity, then unmount its mounted partitions. Replace `/dev/sdX` with the whole SD device, for example `/dev/mmcblk0`.
 
 ```sh
-sudo dd if=ZynqFlash-Installer-1.0-universal.img of=/dev/sdX bs=4M status=progress conv=fsync
-sudo cmp -n "$(stat -c %s ZynqFlash-Installer-1.0-universal.img)" ZynqFlash-Installer-1.0-universal.img /dev/sdX
+sudo dd if=ZynqFlash-Installer-1.0.1-universal.img of=/dev/sdX bs=4M status=progress conv=fsync
+sudo cmp -n "$(stat -c %s ZynqFlash-Installer-1.0.1-universal.img)" ZynqFlash-Installer-1.0.1-universal.img /dev/sdX
 ```
 
 Compare before expanding the ext4 partition. Leave the start of both partitions unchanged.
@@ -54,10 +56,27 @@ Compare before expanding the ext4 partition. Leave the start of both partitions 
 1. Power off, insert the card, set the boot jumper to SD and switch on. Use UART or open the DHCP IPv4 address shown on UART. Where mDNS works, use `http://zynqflash-installer.local/`. Use the installer on a trusted LAN.
 2. Save and verify a backup if you need the existing data. Choose a system and confirm the installation. Installation reinitializes the NAND system and user data.
 3. Wait for successful NAND readback. Power off, remove the SD, set the jumper to NAND and power on.
-4. Use the UART maintenance shell to configure your individual SSH password or public key. The installer provides `zynqflash-ssh-password` and `zynqflash-ssh-key`. SSH is limited to the configured local subnet.
-5. For recovery, boot from SD again, choose a backup for the same board and wait for the integrity check and NAND readback. Download the transaction log if an operation fails.
+4. Configure SSH from the NAND system's UART console: install your public key using `zynqflash-ssh-key`, or set a root password and enable password authentication as shown below.
+5. For recovery, boot from SD again, choose a backup for the same board and wait for the integrity check and NAND readback. Preserve the transaction directory on the SD if an operation fails.
 
 User and receiver settings are stored in NAND under `/data`. System logs and caches use bounded RAM filesystems. NAND mounts use `noatime`.
+
+## Root password and SSH
+
+**No root password is set by default.** The physical UART root console opens without a password. This does not enable SSH with an empty password: password login is initially locked until you set your own password. Configure access before using SSH and keep the UART console physically protected.
+
+- **SD installer:** choose UART menu **7 — Root maintenance shell**, then run `zynqflash-ssh-password`. This sets the root password and saves it on that SD for later installer boots. Alternatively, run `zynqflash-ssh-key` to install your public key. Installer SSH is limited to the local eth0 subnet.
+- **Installed NAND system:** SSH defaults to public-key authentication (`DROPBEAR_ARGS="-s"`). Use `zynqflash-ssh-key`, or set your own password and enable password authentication with the following commands in its UART console. The installer SD password is not automatically copied into a freshly initialized NAND system.
+
+```sh
+passwd
+sed -i 's/^DROPBEAR_ARGS="-s"$/DROPBEAR_ARGS=""/' /etc/default/dropbear
+/etc/init.d/S50dropbear restart
+```
+
+Enter the new non-empty password twice when `passwd` asks. The two following commands enable SSH password authentication and restart the SSH service.
+
+Connect from your computer with `ssh root@<board-IP>`. Set an individual password for security; there is no shared factory password.
 
 ## Known limitations
 
