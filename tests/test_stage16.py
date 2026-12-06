@@ -3,6 +3,7 @@ import json
 import contextlib
 import io
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -83,10 +84,17 @@ class StorageLayoutTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("dtc") and shutil.which("fdtput") and shutil.which("fdtget"),
                          "requires device-tree compiler tools")
     def test_v13_legacy_dtb_is_transformed_to_expanded_profile_map(self):
-        dtb = ROOT / "build/stage13/nand-install/nand-system.dtb"
+        legacy = self.v13.nand["legacy_partitions"]["v13-legacy-144m-root-plus-78m-reserve"]
         with tempfile.TemporaryDirectory() as tmp:
-            candidate=Path(tmp)/"system.dtb"
-            candidate.write_bytes(dtb.read_bytes())
+            source = Path(tmp) / "legacy.dts"
+            candidate = Path(tmp) / "system.dtb"
+            nodes = []
+            for name, part in legacy.items():
+                offset, size = part["offset_bytes"], part["size_bytes"]
+                nodes.append(f'partition@{offset:x} {{ label = "{name}"; reg = <{offset:#x} {size:#x}>; }};')
+            source.write_text('/dts-v1/; / { partitions { compatible = "fixed-partitions"; '
+                              '#address-cells = <1>; #size-cells = <1>; ' + ' '.join(nodes) + ' }; };')
+            subprocess.run(["dtc", "-I", "dts", "-O", "dtb", "-o", str(candidate), str(source)], check=True)
             apply_profile_partitions(self.v13,candidate)
             labels=validate_dtb_partitions(self.v13,candidate)
             self.assertEqual(labels["rootfs-ubi"],(33_554_432,232_783_872))

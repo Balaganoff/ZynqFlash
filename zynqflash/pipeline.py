@@ -102,7 +102,10 @@ def build_custom(root,profile,variant,base_package,*,components=None,config=None
                 destination.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(Path(directory)/name,destination)
         base=Path(config) if config else root/'buildroot/external/configs'/profile.data['builder']['defconfig'].format(variant=variant)
         patch_digest=hashlib.sha256()
-        for patch in sorted((root/'buildroot/external/patches').glob('**/*.patch')):
+        external = root/'buildroot/external'
+        patches = list((external/'patches').rglob('*.patch'))
+        patches.extend((external/'package/websdr').glob('*.patch'))
+        for patch in sorted(patches):
             patch_digest.update(str(patch.relative_to(root)).encode());patch_digest.update(patch.read_bytes())
         identity=hashlib.sha256(patch_digest.digest()+base.read_bytes()+'\n'.join(sorted(selected)).encode()+str(data_size).encode()+json.dumps(profile.nand['partitions'],sort_keys=True).encode()+sha256_file(Path(base_package)).encode()).hexdigest()
         output=root/'build/custom-firmware'/identity

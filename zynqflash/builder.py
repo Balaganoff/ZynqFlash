@@ -110,6 +110,22 @@ def configure_v0911_fabric_clock(dtb):
     run('fdtput', '-t', 'u', dtb, provider, 'assigned-clock-rates', 62_500_000)
 
 
+def stage_v0911_receiver(tree, payload):
+    # The v0911 receiver owns the attenuator GPIOs and their LEDs.
+    (tree / 'etc/init.d/S97leds').unlink(missing_ok=True)
+    (tree / 'opt/websdr/bin/led-controller').unlink(missing_ok=True)
+    firmware_dir = tree / 'lib/firmware/zynqflash'
+    firmware_dir.mkdir(parents=True, exist_ok=True)
+    (firmware_dir / 'eradiosdr-v0911.bin').write_bytes(payload)
+    loader = tree / 'etc/init.d/S95sdr-fpga'
+    shutil.copyfile(ROOT / 'buildroot/external/package/sdrdma-safe/S95sdr-fpga', loader)
+    loader.chmod(0o755)
+    # Cached Buildroot may predate the loader readiness check.
+    supervisor = tree / 'etc/init.d/S98websdr'
+    shutil.copyfile(ROOT / 'buildroot/external/package/websdr/S98websdr', supervisor)
+    supervisor.chmod(0o755)
+
+
 def build(profile, variant, output, *, config=None, reuse=True, authorized_key=None, data_size='auto',
           sdr_bitstream=None, resume=False, prebuilt=None, boot_reference=None):
     payload = None
@@ -117,7 +133,7 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
         if variant != 'sdr' or profile.board_id != 'antminer-s9-xc7010-v1.3':
             raise ValueError('v0911 FPGA packaging requires the V1.3 SDR variant')
         payload = v0911_manager_payload(sdr_bitstream)
-        # Previously built WebSDR binaries do not recognize the v0911 clock profile.
+        # Build WebSDR from the pinned source and the full receiver patch series.
         reuse = False
     output=Path(output).resolve()
     tree=output/'target'; package=output/'package'
@@ -155,19 +171,7 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
     if variant=='sdr' and not (source/'usr/bin/websdr.bin').is_file(): raise ValueError('SDR Buildroot lacks eRadioSDR')
     shutil.copytree(source,tree,symlinks=True)
     if payload is not None:
-        # The v0911 receiver owns the attenuator GPIOs and their LEDs.
-        (tree / 'etc/init.d/S97leds').unlink(missing_ok=True)
-        (tree / 'opt/websdr/bin/led-controller').unlink(missing_ok=True)
-        firmware_dir = tree / 'lib/firmware/zynqflash'
-        firmware_dir.mkdir(parents=True, exist_ok=True)
-        (firmware_dir / 'eradiosdr-v0911.bin').write_bytes(payload)
-        loader = tree / 'etc/init.d/S95sdr-fpga'
-        shutil.copyfile(ROOT / 'buildroot/external/package/sdrdma-safe/S95sdr-fpga', loader)
-        loader.chmod(0o755)
-        # Cached Buildroot may predate the loader readiness check.
-        supervisor = tree / 'etc/init.d/S98websdr'
-        shutil.copyfile(ROOT / 'buildroot/external/package/websdr/S98websdr', supervisor)
-        supervisor.chmod(0o755)
+        stage_v0911_receiver(tree, payload)
     # Reused Buildroot artifacts predate DHCP defaults; apply the current
     # persistent network policy to every newly assembled firmware package.
     network_overlay=ROOT/'buildroot/external/board/zynqflash/overlay'
@@ -292,7 +296,12 @@ def build(profile, variant, output, *, config=None, reuse=True, authorized_key=N
     run('mkimage','-f',its,package/'recovery.itb')
     provenance={'buildroot_config_sha256':sha256_file(package/'buildroot.config'),'reused_existing_build':bool(not config and reuse and not resume),'configured_source':str(cfg.relative_to(ROOT)) if cfg.is_relative_to(ROOT) else str(cfg),'kernel_sha256':sha256_file(z),'rf_validated':False,'data_size_request':data_size}
     if payload is not None:
-        provenance['sdr_fpga'] = {'release': 'eRadioSDR v0911', 'manager_sha256': hashlib.sha256(payload).hexdigest()}
+        provenance['sdr_fpga'] = {
+            'release': 'eRadioSDR v0911',
+            'manager_sha256': hashlib.sha256(payload).hexdigest(),
+            'loader_sha256': sha256_file(tree/'etc/init.d/S95sdr-fpga'),
+            'websdr_sha256': sha256_file(tree/'usr/bin/websdr.bin'),
+        }
     firmware.seal(package,profile,variant,provenance);firmware.verify(package,profile)
     dest=output/(profile.board_id+'-'+variant+'.pkg');firmware.archive(package,dest)
     return dest

@@ -51,7 +51,7 @@ emit sdr_irqs "${irq_lines:-none}"
 stats=/sys/class/misc/sdrdma/stats
 if [ -r "$stats" ]; then
  read1 "$stats" sdrdma_sample_start
- sleep 1
+ sleep 2
  read1 "$stats" sdrdma_sample_end
 fi
 '''
@@ -81,15 +81,19 @@ def assess(raw: dict[str, str]) -> dict:
     driver = raw.get('platform_driver') == 'bound' and raw.get('sdrdma_device') == 'present'
     test = raw.get('test_source_active') == '1'
     irq = raw.get('sdr_irqs', 'none')
-    irq_seen = irq != 'none' and any(int(x.rsplit(':', 1)[-1]) > 0 for x in irq.split(',') if ':' in x and x.rsplit(':', 1)[-1].isdigit())
     start = _driver_counters(raw.get('sdrdma_sample_start', ''))
     end = _driver_counters(raw.get('sdrdma_sample_end', ''))
     stats = end or _driver_counters(raw.get('sdrdma_stats', ''))
-    live_frames = {
+    deltas = {
         key: end[key] - start[key]
         if key in start and key in end and end[key] >= start[key] else None
-        for key in ('rx_frames', 'wf0_frames', 'wf1_frames')
+        for key in ('rx_frames', 'wf0_frames', 'wf1_frames', 'rx_irq', 'wf0_irq', 'wf1_irq',
+                    'rx_drops', 'rx_unstable')
     }
+    frame_deltas = {key: deltas[key] for key in ('rx_frames', 'wf0_frames', 'wf1_frames')}
+    irq_deltas = {key: deltas[key] for key in ('rx_irq', 'wf0_irq', 'wf1_irq')}
+    irq_seen = any((value or 0) > 0 for value in irq_deltas.values())
+    fresh_rx = (frame_deltas['rx_frames'] or 0) > 0
     frames = stats.get('rx_frames', 0)
     blockers = []
     if not app: blockers.append('WebSDR application is not installed')
@@ -97,14 +101,15 @@ def assess(raw: dict[str, str]) -> dict:
     if not fpga_operating: blockers.append('FPGA Manager does not report an operating fabric')
     if raw.get('dt_node') != 'present': blockers.append('original openzynqsdr Device Tree node is absent')
     if not driver: blockers.append('original /dev/sdrdma driver/interface is not ready')
-    if not irq_seen: blockers.append('no SDR IRQ activity observed')
-    if not frames: blockers.append('safe SDRDMA driver has captured no IQ frames')
+    if not (irq_deltas['rx_irq'] or 0): blockers.append('no new RX IRQ observed')
+    if frame_deltas['rx_frames'] is None: blockers.append('RX frame counters unavailable or reset during observation')
+    elif not fresh_rx: blockers.append('safe SDRDMA driver captured no new IQ frames during observation')
     return {
         'software': {'websdr_installed': app, 'configured_source': raw.get('configured_mode', 'unknown'), 'test_source_compiled': raw.get('test_source_compiled') == 'yes', 'test_source_active': test},
         'fpga': {'manager_state': raw.get('fpga_state', 'unknown'), 'manager_name': raw.get('fpga_name', 'unknown'), 'bitstream_identity': 'not exposed by this FPGA Manager interface'},
         'linux_iq_path': {'device_tree_node': raw.get('dt_node'), 'platform_driver': raw.get('platform_driver'), 'driver_version': raw.get('driver_version'), 'safe_sdrdma_device': raw.get('sdrdma_device'), 'diagnostic_stream_device': raw.get('stream_ro_device'), 'spi_device': raw.get('spi_device'), 'irq_counters': irq, 'driver_counters': stats, 'transfer_model': 'PL-owned reserved-DDR buffers; not Linux DMAengine', 'clock_summary': raw.get('clock_summary'), 'ps_to_pl_fclk_rates': raw.get('pl_fclk_rates', 'unknown'), 'iio_devices': raw.get('iio_devices', 'unknown')},
-        'assessment': {'software_present': app, 'fpga_driver_path_structurally_ready': bool(fpga_operating and driver and raw.get('dt_node') == 'present'), 'irq_activity_observed': irq_seen, 'iq_frames_captured': frames, 'iq_transfer_confirmed': frames > 0, 'rf_reception_confirmed': False, 'external_sdr_adc_confirmed': False, 'blockers': blockers},
-        'live_capture': {'interval_seconds': 1, 'frame_deltas': live_frames},
+        'assessment': {'software_present': app, 'fpga_driver_path_structurally_ready': bool(fpga_operating and driver and raw.get('dt_node') == 'present'), 'irq_activity_observed': irq_seen, 'iq_frames_captured': frames, 'iq_transfer_confirmed': driver and not test and fresh_rx, 'rf_reception_confirmed': False, 'external_sdr_adc_confirmed': False, 'blockers': blockers},
+        'live_capture': {'interval_seconds': 2, 'frame_deltas': frame_deltas, 'irq_deltas': irq_deltas, 'rx_drops': deltas['rx_drops'], 'rx_unstable': deltas['rx_unstable']},
     }
 
 

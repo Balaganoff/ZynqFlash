@@ -80,7 +80,7 @@ case "$1" in
 		;;
 	restart|reload)
 		"$0" stop || exit $?
-		"$0" start
+		exec "$0" start
 		;;
 	*) echo "Usage: $0 {start|stop|restart}" >&2; exit 1;;
 esac

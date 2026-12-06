@@ -31,3 +31,9 @@ The runtime role manager supports `sdr` (original WebSDR in explicit synthetic t
 ## Verification scope
 
 CI runs only offline ZynqFlash unit tests on Python 3.10 and 3.12. A passing CI run cannot certify a target board, NAND ECC/BBT, FPGA ABI or recovery path. No board flash test is part of CI.
+
+## TODO — частота внешнего генератора SDR
+
+- Добавить числовое поле частоты генератора перед установкой в NAND.
+- Дать возможность после установки изменить тот же числовой параметр через конфиг WebSDR. Из него должны вычисляться частота настройки и согласованная скорость аудио с учётом децимации выбранного FPGA-профиля.
+- Проверить холодный старт V1.3 с внешним генератором и повторить длительный тест браузерного буфера.

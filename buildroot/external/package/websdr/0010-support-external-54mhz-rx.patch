@@ -1,0 +1,177 @@
+Support the opt-in external 54 MHz RX configuration.
+
+--- a/init/clk.h
++++ b/init/clk.h
+@@ -25,6 +25,7 @@
+ #include "web.h"
+ 
+ extern double adc_clock_hz;
++extern bool zynqflash_external_54mhz;
+ bool clock_uses_v0911_profile();
+ 
+ #define ADC_CLOCK_HF  (40.00 * MHz)
+--- a/init/clk.cpp
++++ b/init/clk.cpp
+@@ -46,6 +46,7 @@
+ static bool clk_printfs;
+ 
+ double adc_clock_hz;
++bool zynqflash_external_54mhz;
+ 
+ bool clock_uses_v0911_profile() {
+     const char *profile = std::getenv("WEBSDR_ADC_CLOCK_PROFILE");
+@@ -66,8 +67,13 @@
+         //    adc_clock_hz /= 2;
+     }
+ 
++    zynqflash_external_54mhz = cfg_bool("zynqflash_external_54mhz", &err, CFG_OPTIONAL);
++    if (err) zynqflash_external_54mhz = false;
++    if (zynqflash_external_54mhz) adc_clock_hz = 54 * MHz;
++
+     clk.do_corrections = cfg_int("ADC_clk2_corr", &err, CFG_OPTIONAL);
+     if (err) clk.do_corrections = ADC_CLK_CORR_CONTINUOUS;
++    if (zynqflash_external_54mhz) clk.do_corrections = ADC_CLK_CORR_DISABLED;
+     clk.ext_ADC_clk = cfg_bool("ext_ADC_clk", &err, CFG_OPTIONAL);
+     if (err) clk.ext_ADC_clk = false;
+     clk.gpsdo_ext_clk = cfg_int("ext_ADC_freq", &err, CFG_OPTIONAL);
+--- a/main.cpp
++++ b/main.cpp
+@@ -235,7 +235,7 @@
+ 
+     snd_rate = SND_RATE_4CH;
+     // The v0911 fabric decimates 61.44 MHz to exactly 12 kHz.
+-    rx_decim = clock_uses_v0911_profile() ? 5120 : SOUND_DECIM;
++    rx_decim = (zynqflash_external_54mhz || clock_uses_v0911_profile()) ? 5120 : SOUND_DECIM;
+ 
+     bool no_wf = cfg_bool("no_wf", &err, CFG_OPTIONAL);
+     if (err) no_wf = false;
+--- a/rx/rx_sound.cpp
++++ b/rx/rx_sound.cpp
+@@ -162,7 +162,7 @@
+     // cprintf(conn, "rx%d c2s_sound_setup\n", conn->rx_channel);
+     send_msg(conn, SM_SND_DEBUG, "MSG freq_offset=%.3f", freq_offset_kHz);
+     send_msg(conn, SM_SND_DEBUG, "MSG center_freq=%d bandwidth=%d adc_clk_nom=%.0f", (int)ui_srate / 2, (int)ui_srate, ADC_CLOCK_NOM);
+-    send_msg(conn, SM_SND_DEBUG, "MSG audio_init=%d audio_rate=%d sample_rate=%.6f", conn->isLocal, snd_rate, frate);
++    send_msg(conn, SM_SND_DEBUG, "MSG audio_init=%d audio_rate=%.9g sample_rate=%.6f", conn->isLocal, zynqflash_external_54mhz ? ADC_CLOCK_NOM / rx_decim : (double) snd_rate, frate);
+ 
+     dx_last_community_download();
+ }
+@@ -1351,7 +1351,7 @@
+             // cprintf(conn_mon, ">>> CAMP init rx%d slot=%d/%d\n", rx_chan, i+1, n_camp);
+             double frate = ext_update_get_sample_rateHz(ADC_CLK_SYS);
+             send_msg(conn_mon, SM_SND_DEBUG, "MSG center_freq=%d bandwidth=%d adc_clk_nom=%.0f", (int)ui_srate / 2, (int)ui_srate, ADC_CLOCK_NOM);
+-            send_msg(conn_mon, SM_SND_DEBUG, "MSG audio_camp=0,%d audio_rate=%d sample_rate=%.6f", conn->isLocal, snd_rate, frate);
++            send_msg(conn_mon, SM_SND_DEBUG, "MSG audio_camp=0,%d audio_rate=%.9g sample_rate=%.6f", conn->isLocal, zynqflash_external_54mhz ? ADC_CLOCK_NOM / rx_decim : (double) snd_rate, frate);
+             send_msg(conn_mon, SM_SND_DEBUG, "MSG audio_adpcm_state=%d,%d", s->adpcm_snd.index, s->adpcm_snd.previousValue);
+             // cprintf(c, "MSG audio_adpcm_state=%d,%d seq=%d\n", s->adpcm_snd.index, s->adpcm_snd.previousValue, s->seq);
+             conn_mon->isMasked = false;
+--- a/rx/rx_sound_cmd.cpp
++++ b/rx/rx_sound_cmd.cpp
+@@ -578,7 +578,8 @@
+         break;
+ 
+     case CMD_AR_OKAY:
+-        n = sscanf(cmd, "SET AR OK in=%d out=%d", &arate_in, &arate_out);
++        double input_rate;
++        n = sscanf(cmd, "SET AR OK in=%lf out=%d", &input_rate, &arate_out);
+         if (n == 2) {
+             did_cmd = true;
+             // clprintf(conn, "AR OK in=%d out=%d\n", arate_in, arate_out);
+--- a/web/openwebrx/audio.js
++++ b/web/openwebrx/audio.js
+@@ -109,6 +109,8 @@
+ var resample_taps_length;
+ var resample_last;
+ var resample_last2;
++var audio_fractional_rate = false;
++var audio_fractional_phase = 0;
+ var audio_adpcm = { index:0, previousValue:0 };
+ var audio_ext_adc_ovfl;
+ var audio_need_stats_reset;
+@@ -412,6 +414,12 @@
+ function audio_rate(input_rate)
+ {
+ 	audio_input_rate = input_rate;
++    audio_fractional_rate = !Number.isInteger(input_rate);
++    audio_fractional_phase = 0;
++    if (audio_fractional_rate) {
++        resample_new = false;
++        resample_old = true;
++    }
+ 
+ 	if (audio_input_rate == 0) {
+ 		kiwi_debug("user's browser gave zero audio_input_rate?");
+@@ -545,6 +553,7 @@
+ // NB: always use kiwi_log() instead of console.log() in here
+ function audio_connect(reconnect)
+ {
++    audio_fractional_phase = 0;
+    //kiwi_log('AUDIO audio_connect reconnect='+ reconnect);
+    
+ 	if (audio_context == null) return;
+@@ -864,7 +873,7 @@
+          resample_new = false; resample_old = !resample_new;
+       } else {
+          audio_adpcm.index = audio_adpcm.previousValue = 0;
+-         resample_new = kiwi_isMobile()? false : resample_new_default; resample_old = !resample_new;
++         resample_new = !audio_fractional_rate && !kiwi_isMobile() && resample_new_default; resample_old = !resample_new;
+       }
+ 
+       audio_connect(1);
+@@ -903,7 +912,7 @@
+          audio_prepared_flags = [];
+          audio_prepared_smeter = [];
+          audio_adpcm.index = audio_adpcm.previousValue = 0;
+-         resample_new = kiwi_isMobile()? false : resample_new_default; resample_old = !resample_new;
++         resample_new = !audio_fractional_rate && !kiwi_isMobile() && resample_new_default; resample_old = !resample_new;
+ 
+          if (audio.d) {
+             if (audio_mode_iq)
+@@ -1215,9 +1224,11 @@
+ 			resample_init2 = true;
+ 		}
+ 
+-		if (resample_old) {
+-		
+-			// Our traditional linear interpolator.
++        if (audio_fractional_rate) {
++            resample_output_size = audio_resample_fractional(data, data_len);
++        } else if (resample_old) {
++
++            // Our traditional linear interpolator.
+ 			// Because this is an interpolator, and not a decimator, the post-LPF is only needed
+ 			// to clean up the high-frequency junk left above the input passband (input sample rate).
+ 			if (audio_channels == 2) {
+@@ -1501,6 +1512,32 @@
+    //kiwi_log('audio_reload_convolver_buffer lpf_taps_length='+ lpf_taps_length);
+ }
+ 
++// Preserve fractional position and the previous sample across network packets.
++function audio_resample_fractional(data, length)
++{
++    const frames = length / audio_channels;
++    const step = 1 / audio_resample_ratio;
++    let phase = audio_fractional_phase;
++    let count = 0;
++    while (phase < frames) {
++        const index = Math.floor(phase);
++        const fraction = phase - index;
++        const offset = index * audio_channels;
++        const left = index === 0 ? resample_last : data[offset - audio_channels];
++        resample_output_buffer[count] = left + (data[offset] - left) * fraction;
++        if (audio_channels === 2) {
++            const right = index === 0 ? resample_last2 : data[offset - 1];
++            resample_output_buffer2[count] = right + (data[offset + 1] - right) * fraction;
++        }
++        count++;
++        phase += step;
++    }
++    audio_fractional_phase = phase - frames;
++    resample_last = data[length - audio_channels];
++    if (audio_channels === 2) resample_last2 = data[length - 1];
++    return count;
++}
++
+ function rational_resampler_ff(input, output, input_size, interpolation, decimation, taps, taps_length, last_taps_delay)
+ {
+ 	// Theory: http://www.dspguru.com/dsp/faqs/multirate/resampling

@@ -13,7 +13,8 @@ class Stage17Tests(unittest.TestCase):
         result = assess({'websdr_binary': 'present', 'fpga_state': 'operating',
                          'platform_driver': 'bound', 'sdrdma_device': 'present',
                          'dt_node': 'present', 'test_source_active': '0', 'test_source_compiled': 'no',
-                         'sdr_irqs': '53:1'})
+                         'sdr_irqs': '53:1', 'sdrdma_sample_start': 'rx_irq=0',
+                         'sdrdma_sample_end': 'rx_irq=1'})
         self.assertTrue(result['assessment']['fpga_driver_path_structurally_ready'])
         self.assertTrue(result['assessment']['irq_activity_observed'])
         self.assertFalse(result['assessment']['iq_transfer_confirmed'])
@@ -23,7 +24,8 @@ class Stage17Tests(unittest.TestCase):
         raw = {'websdr_binary': 'present', 'fpga_state': 'operating',
                'platform_driver': 'bound', 'sdrdma_device': 'present',
                'dt_node': 'present', 'test_source_active': '0',
-               'sdr_irqs': '53:2', 'sdrdma_stats': 'rx_irq=2 rx_frames=2 rx_queued=2'}
+               'sdr_irqs': '53:2', 'sdrdma_sample_start': 'rx_irq=1 rx_frames=1',
+               'sdrdma_sample_end': 'rx_irq=2 rx_frames=2 rx_queued=2'}
         result = assess(raw)
         self.assertTrue(result['assessment']['iq_transfer_confirmed'])
         self.assertEqual(result['assessment']['iq_frames_captured'], 2)
@@ -49,6 +51,17 @@ class Stage17Tests(unittest.TestCase):
                          {'rx_frames': 4, 'wf0_frames': 0, 'wf1_frames': None})
         missing = assess({'sdrdma_sample_end': 'rx_frames=1'})
         self.assertIsNone(missing['live_capture']['frame_deltas']['rx_frames'])
+
+    def test_historic_rx_frames_with_fresh_waterfall_do_not_confirm_iq(self):
+        result = assess({
+            'platform_driver': 'bound', 'sdrdma_device': 'present',
+            'sdrdma_sample_start': 'rx_irq=7 rx_frames=5 wf0_irq=1 wf0_frames=1',
+            'sdrdma_sample_end': 'rx_irq=7 rx_frames=5 wf0_irq=2 wf0_frames=2',
+        })
+        self.assertFalse(result['assessment']['iq_transfer_confirmed'])
+        self.assertEqual(result['live_capture']['irq_deltas']['rx_irq'], 0)
+        self.assertEqual(result['live_capture']['frame_deltas']['wf0_frames'], 1)
+        self.assertEqual(result['live_capture']['interval_seconds'], 2)
 
     def test_synthetic_or_missing_path_fails_closed(self):
         result = assess({'websdr_binary': 'present', 'fpga_state': 'operating',
