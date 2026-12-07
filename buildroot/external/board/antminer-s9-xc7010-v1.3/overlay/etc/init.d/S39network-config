@@ -8,6 +8,12 @@ TXN_ROOT=${ZYNQFLASH_NETWORK_TXN_ROOT:-/data/config/zynqflash/network-transactio
 ROLLBACK_LOG=${ZYNQFLASH_NETWORK_LOG:-/tmp/zynqflash-network.log}
 HOSTNAME_BIN=${ZYNQFLASH_HOSTNAME_BIN:-hostname}
 
+# Buildroot uses /etc/resolv.conf as a symlink to the runtime resolver file.
+# Resolve it before replacing or removing the file during apply and rollback.
+if [ -L "$RESOLV_FILE" ]; then
+	RESOLV_FILE=$(readlink -f "$RESOLV_FILE") || exit 1
+fi
+
 recover_pending() {
 	for txn in "$TXN_ROOT"/*; do
 		[ -f "$txn/pending" ] || continue

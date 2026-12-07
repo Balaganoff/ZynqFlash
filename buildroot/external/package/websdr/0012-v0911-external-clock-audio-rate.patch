@@ -1,0 +1,78 @@
+Subject: Advertise the actual audio rate of either v0911 oscillator
+
+--- a/init/clk.cpp
++++ b/init/clk.cpp
+@@ -56,7 +56,10 @@
+     bool err; // NB: all CFG_OPTIONAL because don't get defaulted early enough
+ 
+     if (clock_uses_v0911_profile()) {
+-        adc_clock_hz = 61.44 * MHz;
++        // Tell the DSP which oscillator is physically connected to the ADC.
++        // This selection never drives or enables either oscillator.
++        const bool external_54 = cfg_bool("zynqflash_external_54mhz", &err, CFG_OPTIONAL);
++        adc_clock_hz = (!err && external_54 ? 54.0 : 61.44) * MHz;
+     } else if (kiwi.airband) {
+         adc_clock_hz = ADC_CLOCK_VHF;
+     }
+--- a/rx/rx_sound.cpp
++++ b/rx/rx_sound.cpp
+@@ -79,6 +79,13 @@
+ 
+ snd_t snd_inst[MAX_RX_CHANS];
+ 
++static double sound_wire_rate()
++{
++    // Keep the nominal mode selector (snd_rate) separate from the frequency
++    // used by the browser to play samples from the v0911 fabric.
++    return clock_uses_v0911_profile() ? ADC_CLOCK_NOM / rx_decim : snd_rate;
++}
++
+ // 1st estimate of processing delay
+ const double gps_delay = 28926.838e-6;
+ const double gps_week_sec = 7 * 24 * 3600.0;
+@@ -162,7 +169,7 @@
+     // cprintf(conn, "rx%d c2s_sound_setup\n", conn->rx_channel);
+     send_msg(conn, SM_SND_DEBUG, "MSG freq_offset=%.3f", freq_offset_kHz);
+     send_msg(conn, SM_SND_DEBUG, "MSG center_freq=%d bandwidth=%d adc_clk_nom=%.0f", (int)ui_srate / 2, (int)ui_srate, ADC_CLOCK_NOM);
+-    send_msg(conn, SM_SND_DEBUG, "MSG audio_init=%d audio_rate=%d sample_rate=%.6f", conn->isLocal, snd_rate, frate);
++    send_msg(conn, SM_SND_DEBUG, "MSG audio_init=%d audio_rate=%.9g sample_rate=%.6f", conn->isLocal, sound_wire_rate(), frate);
+ 
+     dx_last_community_download();
+ }
+@@ -1348,7 +1355,7 @@
+             // cprintf(conn_mon, ">>> CAMP init rx%d slot=%d/%d\n", rx_chan, i+1, n_camp);
+             double frate = ext_update_get_sample_rateHz(ADC_CLK_SYS);
+             send_msg(conn_mon, SM_SND_DEBUG, "MSG center_freq=%d bandwidth=%d adc_clk_nom=%.0f", (int)ui_srate / 2, (int)ui_srate, ADC_CLOCK_NOM);
+-            send_msg(conn_mon, SM_SND_DEBUG, "MSG audio_camp=0,%d audio_rate=%d sample_rate=%.6f", conn->isLocal, snd_rate, frate);
++            send_msg(conn_mon, SM_SND_DEBUG, "MSG audio_camp=0,%d audio_rate=%.9g sample_rate=%.6f", conn->isLocal, sound_wire_rate(), frate);
+             send_msg(conn_mon, SM_SND_DEBUG, "MSG audio_adpcm_state=%d,%d", s->adpcm_snd.index, s->adpcm_snd.previousValue);
+             // cprintf(c, "MSG audio_adpcm_state=%d,%d seq=%d\n", s->adpcm_snd.index, s->adpcm_snd.previousValue, s->seq);
+             conn_mon->isMasked = false;
+--- a/rx/rx_sound_cmd.cpp
++++ b/rx/rx_sound_cmd.cpp
+@@ -569,19 +569,20 @@
+         break;
+ 
+     case CMD_UAR:
+-        int arate_in, arate_out;
+-        n = sscanf(cmd, "SET UAR in=%d out=%d", &arate_in, &arate_out);
++        double arate_in;
++        int arate_out;
++        n = sscanf(cmd, "SET UAR in=%lf out=%d", &arate_in, &arate_out);
+         if (n == 2) {
+             did_cmd = true;
+-            // clprintf(conn, "UAR in=%d out=%d\n", arate_in, arate_out);
++            // clprintf(conn, "UAR in=%g out=%d\n", arate_in, arate_out);
+         }
+         break;
+ 
+     case CMD_AR_OKAY:
+-        n = sscanf(cmd, "SET AR OK in=%d out=%d", &arate_in, &arate_out);
++        n = sscanf(cmd, "SET AR OK in=%lf out=%d", &arate_in, &arate_out);
+         if (n == 2) {
+             did_cmd = true;
+-            // clprintf(conn, "AR OK in=%d out=%d\n", arate_in, arate_out);
++            // clprintf(conn, "AR OK in=%g out=%d\n", arate_in, arate_out);
+             if (arate_out) s->cmd_recv |= CMD_AR_OK;
+         }
+         break;

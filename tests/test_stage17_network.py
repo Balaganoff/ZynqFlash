@@ -125,7 +125,11 @@ PERSISTED_END
             root=Path(temp);config=root/'network.conf';interfaces=root/'interfaces'
             hostname=root/'hostname';resolv=root/'resolv.conf';txns=root/'transactions'
             config.write_text('MODE=dhcp\nHOSTNAME=zynqflash\n')
-            resolv.write_text('nameserver 1.1.1.1\n')
+            runtime = root/'run'
+            runtime.mkdir()
+            resolver_target = runtime/'resolv.conf'
+            resolver_target.write_text('nameserver 1.1.1.1\n')
+            resolv.symlink_to('run/resolv.conf')
             hostcmd=root/'hostname-bin';hostcmd.write_text('#!/bin/sh\nexit 0\n');hostcmd.chmod(0o755)
             env=os.environ.copy();env.update({
                 'ZYNQFLASH_NETWORK_CONFIG':str(config),
@@ -139,7 +143,8 @@ PERSISTED_END
             subprocess.run([str(SCRIPT),'start'],env=env,check=True)
             self.assertIn('iface eth0 inet dhcp',interfaces.read_text())
             self.assertEqual(hostname.read_text(),'zynqflash\n')
-            self.assertEqual(resolv.read_text(),'')
+            self.assertTrue(resolv.is_symlink())
+            self.assertEqual(resolver_target.read_text(),'')
 
 
 if __name__ == '__main__':

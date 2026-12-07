@@ -1,0 +1,206 @@
+Subject: Preserve fractional-rate browser audio across packets
+
+--- a/web/openwebrx/audio.js
++++ b/web/openwebrx/audio.js
+@@ -144,6 +144,7 @@
+ var audio_interpolation;
+ var audio_decimation;
+ var audio_resample_ratio;
++var audio_fractional_resampler;
+ var audio_transition_bw;
+ var audio_min_nbuf;
+ var audio_max_nbuf;
+@@ -411,6 +412,7 @@
+ 
+ function audio_rate(input_rate)
+ {
++    audio_fractional_resampler = null;
+ 	audio_input_rate = input_rate;
+ 
+ 	if (audio_input_rate == 0) {
+@@ -423,7 +425,7 @@
+ 		kiwi_serious_error("Browser doesn\'t support WebAudio:<br>"+ navigator.userAgent +"<br><br>"+
+ 		   "Please update to the latest version of your browser.");
+ 	} else {
+-		if (resample_old) {
++		if (resample_old || !Number.isInteger(input_rate)) {
+ 			audio_interpolation = audio_output_rate / audio_input_rate;		// needed by rational_resampler_get_lowpass_f()
+ 			audio_decimation = 1;
+ 		} else {
+@@ -545,6 +547,7 @@
+ // NB: always use kiwi_log() instead of console.log() in here
+ function audio_connect(reconnect)
+ {
++    audio_fractional_resampler = null;
+    //kiwi_log('AUDIO audio_connect reconnect='+ reconnect);
+    
+ 	if (audio_context == null) return;
+@@ -1163,7 +1166,14 @@
+ 	
+ 	// --- Resampling ---
+ 	
+-	if (audio_resample_ratio != 1) {
++    if (audio_resample_ratio != 1 && !Number.isInteger(audio_input_rate)) {
++        if (!audio_fractional_resampler || audio_fractional_resampler.channels !== audio_channels) {
++            audio_fractional_resampler = new AudioFractionalResampler(audio_input_rate, audio_output_rate, audio_channels);
++        }
++        idata_length = audio_fractional_resampler.process(data, data_len, resample_output_buffer, resample_output_buffer2);
++        idata = resample_output_buffer;
++        idata2 = resample_output_buffer2;
++    } else if (audio_resample_ratio != 1) {
+ 	
+ 		// setup LPF for rational resampler
+ 		if (!resample_init1) {
+@@ -1326,55 +1336,20 @@
+       audio_change_sq_UI_latch = true;
+    }
+ 
+-	//console.log("idata_length "+ idata_length);
+-	if (audio_last_output_offset + idata_length <= audio_buffer_size) {
+-	   // array fits into output buffer
+-	   if (audio_channels == 2) {
+-         for (var i=0; i < idata_length; i++) {
+-            audio_last_output_buffer[i+audio_last_output_offset] = idata[i] / 32768 * kiwi.volume_f;
+-            audio_last_output_buffer2[i+audio_last_output_offset] = idata2[i] / 32768 * kiwi.volume_f;
+-         }
+-	   } else {
+-         for (var i=0; i < idata_length; i++)
+-            audio_last_output_buffer[i+audio_last_output_offset] = idata[i] / 32768 * kiwi.volume_f;
+-      }
+-		audio_last_output_offset += idata_length;
+-		//console.log("fits into; offset="+ audio_last_output_offset.toString());
+-		if (audio_last_output_offset == audio_buffer_size) dopush();
+-	} else {
+-	   // array is larger than the remaining space in the output buffer
+-		var copied = audio_buffer_size - audio_last_output_offset;
+-		var remain = idata_length - copied;
+-	   if (audio_channels == 2) {
+-         for (var i=0; i < audio_buffer_size - audio_last_output_offset; i++) {  // fill the remaining space in the output buffer
+-            audio_last_output_buffer[i+audio_last_output_offset] = idata[i] / 32768 * kiwi.volume_f;
+-            audio_last_output_buffer2[i+audio_last_output_offset] = idata2[i] / 32768 * kiwi.volume_f;
+-         }
+-	   } else {
+-         for (var i=0; i < audio_buffer_size - audio_last_output_offset; i++)    // fill the remaining space in the output buffer
+-            audio_last_output_buffer[i+audio_last_output_offset] = idata[i] / 32768 * kiwi.volume_f;
+-      }
+-		dopush();	// push the output buffer and create a new one
+-
+-		//console.log("larger than; copied half: "+copied.toString()+", now at: "+audio_last_output_offset.toString());
+-		do {
+-			var i;
+-			for (i=0; i < remain; i++) {
+-			   // copy the remaining input samples to the new output buffer
+-				if (i == audio_buffer_size) {
+-					dopush();
+-					break;
+-				}
+-				audio_last_output_buffer[i] = idata[i+copied] / 32768 * kiwi.volume_f;
+-				if (audio_channels == 2) audio_last_output_buffer2[i] = idata2[i+copied] / 32768 * kiwi.volume_f;
+-			}
+-			remain -= i;
+-			copied += i;
+-		} while (remain);
+-		
+-		audio_last_output_offset += i;
+-		//console.log("larger than; remained: "+remain.toString()+", now at: "+audio_last_output_offset.toString());
+-	}
++    // Keep both channels aligned even when a packet spans playback buffers.
++    for (let read = 0; read < idata_length;) {
++        const count = Math.min(idata_length - read, audio_buffer_size - audio_last_output_offset);
++        for (let i = 0; i < count; i++) {
++            const write = audio_last_output_offset + i;
++            audio_last_output_buffer[write] = idata[read + i] / 32768 * kiwi.volume_f;
++            if (audio_channels === 2) {
++                audio_last_output_buffer2[write] = idata2[read + i] / 32768 * kiwi.volume_f;
++            }
++        }
++        read += count;
++        audio_last_output_offset += count;
++        if (audio_last_output_offset === audio_buffer_size) dopush();
++    }
+ 
+ 	if (audio_buffering) {
+ 	   var enough_buffered = audio_prepared_buffers.length > audio_min_nbuf;
+@@ -1501,6 +1476,82 @@
+    //kiwi_log('audio_reload_convolver_buffer lpf_taps_length='+ lpf_taps_length);
+ }
+ 
++// Streaming fractional-rate FIR. Positions are in units of 1/outputRate
++// input frames, so packet boundaries never round the output frame count.
++function AudioFractionalResampler(inputRate, outputRate, channels)
++{
++    this.inputRate = inputRate;
++    this.outputRate = outputRate;
++    this.channels = channels;
++    this.position = 0;
++    this.taps = 96;
++    this.phases = 256;
++    this.history = new Float32Array((this.taps - 1) * channels);
++    this.samples = new Float32Array(0);
++    this.coefficients = new Float32Array((this.phases + 1) * this.taps);
++
++    // At 54 MHz / 5120 the transition band is above the 4.5 kHz
++    // receive passband. Also allow an output rate below the input rate.
++    const cutoff = 0.465 * Math.min(1, outputRate / inputRate);
++    for (let phase = 0; phase <= this.phases; phase++) {
++        const row = phase * this.taps;
++        const center = this.taps / 2 - 1 + phase / this.phases;
++        let sum = 0;
++        for (let tap = 0; tap < this.taps; tap++) {
++            const distance = tap - center;
++            const angle = 2 * Math.PI * distance / this.taps;
++            const window = 0.42 + 0.5 * Math.cos(angle) + 0.08 * Math.cos(2 * angle);
++            const sinc = distance === 0 ? 2 * cutoff :
++                Math.sin(2 * Math.PI * cutoff * distance) / (Math.PI * distance);
++            this.coefficients[row + tap] = sinc * window;
++            sum += this.coefficients[row + tap];
++        }
++        for (let tap = 0; tap < this.taps; tap++) {
++            this.coefficients[row + tap] /= sum;
++        }
++    }
++}
++
++AudioFractionalResampler.prototype.process = function(data, length, output, outputQ)
++{
++    const channels = this.channels;
++    const historyLength = this.history.length;
++    const used = historyLength + length;
++    if (this.samples.length < used) {
++        this.samples = new Float32Array(used);
++    }
++    this.samples.set(this.history);
++    this.samples.set(data.subarray(0, length), historyLength);
++
++    const limit = length / channels * this.outputRate;
++    let position = this.position;
++    let count = 0;
++    while (position < limit) {
++        const time = position / this.outputRate;
++        const index = Math.floor(time);
++        const phase = (time - index) * this.phases;
++        const row = Math.floor(phase) * this.taps;
++        const mix = phase - Math.floor(phase);
++        let sum = 0;
++        let sumQ = 0;
++        for (let tap = 0; tap < this.taps; tap++) {
++            const low = this.coefficients[row + tap];
++            const high = this.coefficients[row + this.taps + tap];
++            const coefficient = low + (high - low) * mix;
++            const offset = (index + tap) * channels;
++            sum += coefficient * this.samples[offset];
++            if (channels === 2) sumQ += coefficient * this.samples[offset + 1];
++        }
++        output[count] = sum;
++        if (channels === 2) outputQ[count] = sumQ;
++        count++;
++        position += this.inputRate;
++    }
++    this.position = position - limit;
++    this.history.set(this.samples.subarray(length, used));
++    return count;
++};
++
+ function rational_resampler_ff(input, output, input_size, interpolation, decimation, taps, taps_length, last_taps_delay)
+ {
+ 	// Theory: http://www.dspguru.com/dsp/faqs/multirate/resampling

@@ -4,6 +4,16 @@ firmware=zynqflash/eradiosdr-v0911.bin
 manager=/sys/class/fpga_manager/fpga0
 ready=/run/zynqflash-sdr-fpga-ready
 
+enable_fclk0()
+{
+	# Bit 0 gates the 50 MHz PS-to-PL clock used by the v0911 fabric.
+	fclk0_gate=0xf8000178
+	gate=$(devmem "$fclk0_gate" 32) || return 1
+	devmem "$fclk0_gate" 32 "$((gate & ~1))" || return 1
+	gate=$(devmem "$fclk0_gate" 32) || return 1
+	[ "$((gate & 1))" -eq 0 ]
+}
+
 configure_hp0_width()
 {
 	# This v0911 fabric uses the 64-bit AXI HP0 interface. NAND boot can
@@ -28,6 +38,10 @@ case "$1" in
 			exit 1
 		fi
 		if [ -r "/lib/firmware/$firmware" ]; then
+			enable_fclk0 || {
+				echo 'SDR FPGA: could not enable FCLK0' >&2
+				exit 1
+			}
 			configure_hp0_width || {
 				echo 'SDR FPGA: could not configure 64-bit AXI HP0' >&2
 				exit 1
