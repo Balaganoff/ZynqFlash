@@ -87,7 +87,7 @@ Connect from your computer with `ssh root@<board-IP>`. Set an individual passwor
 
 ## Upstream projects
 
-See [component credits, licenses and distribution status](docs/UPSTREAM.md).
+Donor project: [eRadioSDR by Евгений RV9C](https://espradio.duckdns.org/eradiosdr/). The author publicly agreed to use v0911 in ZynqFlash. See [component credits, licenses and distribution status](docs/UPSTREAM.md).
 
 ## Installer screens
 

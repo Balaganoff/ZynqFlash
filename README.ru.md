@@ -87,7 +87,7 @@ sed -i 's/^DROPBEAR_ARGS="-s"$/DROPBEAR_ARGS=""/' /etc/default/dropbear
 
 ## Первоисточники
 
-[Авторы компонентов, лицензии и статус распространения](docs/UPSTREAM.md).
+Проект-донор: [eRadioSDR — Евгений RV9C](https://espradio.duckdns.org/eradiosdr/). Автор публично согласился на использование v0911 в ZynqFlash. [Авторы компонентов, лицензии и статус распространения](docs/UPSTREAM.md).
 
 ## Интерфейс установщика
 
