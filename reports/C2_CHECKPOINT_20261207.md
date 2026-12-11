@@ -40,9 +40,9 @@
 
 Авторитетные подробности находятся в локальных reports/ABC_RECEIVER_COMPARISON_20261207.md и reports/RECEIVER_C_HANDOFF.md. Для C проверены 612 файлов измерений, для C2 — 262; контрольные списки остаются с локальными данными измерений. Сырые записи, дампы, персональные настройки и журналы в эту публичную заметку не включены.
 
-Этот документационный checkpoint сохраняет состояние обсуждения и выводы. Он **не подтверждает публикацию исходников C2**: актуальный исходный код находится в рабочем проекте владельца и должен быть отдельно проверен, закоммичен и отправлен в GitHub локальным Codex.
+Обновление статуса публикации от 11 декабря 2026 года: исходники A2/C2, тесты и очищенные отчёты уже опубликованы в ветке `stage16-audio-a2`, коммит `74d3794e2f1c5bdbe8321f23cda032d95a2d7c57`. Последующие коммиты уточняют handoff и MAC. Публикация исходников не означает пересборку установочного образа.
 
-На момент проверки GitHub ветка stage16-universal-platform/audio-a2 отсутствовала, а stage16-universal-platform существовала. Для отправки локальной ветки использовать свободное имя, например stage16-audio-a2: существующий родительский ref мешает имени с вложенным /audio-a2. Не удалять существующие ветки и не применять force push.
+Рабочая удалённая ветка — `stage16-audio-a2`; опубликованная установочная версия и основная документация — в `main`. Прежние завершённые ветки убраны при уборке репозитория, их коммиты сохранены в истории Git. Старое имя `stage16-universal-platform/audio-a2` относится к локальной истории.
 
 Текущая рекомендация — оставить C2 для эксплуатации. При следующем отдельном этапе проверить холодное включение C2, исследовать первый WebSocket и при необходимости уточнить спорные RF-различия. Сейчас оборудование не изменять.
 
@@ -54,6 +54,6 @@ Paired C/C2 measurements show that the browser response drop of 2.953/3.238 dB a
 
 The improvement belongs to the browser resampler. RF close-in skirts, overload behaviour and the unexplained historical SNR difference remain separate issues. The same tinySA hardware was used, but its firmware changed between the historical series. No calibrated source or independent frequency reference was used.
 
-A full cold boot of C2 has not yet been checked. The pre-existing first-WebSocket failure remains unresolved. This documentation commit does not include or certify a backup of the current C2 implementation; the owner's local source changes still need to be reviewed, committed and pushed separately.
+A full cold boot of C2 has not yet been checked. The pre-existing first-WebSocket failure remains unresolved. Publication status updated 2026-12-11: A2/C2 source, tests and sanitized reports were published in `stage16-audio-a2` at `74d3794e2f1c5bdbe8321f23cda032d95a2d7c57`. This does not constitute a rebuilt installer image.
 
 eRadioSDR, Linux, U-Boot, Buildroot and other upstream components retain their original authorship and applicable licences.
