@@ -1,6 +1,6 @@
 # ZynqFlash Installer 1.0
 
-[English](README.md) · [Отчёт испытаний](reports/INSTALLER_1_0_STAGE_REPORT_RU.md) · [Технические детали](docs/INSTALLER_1_0.md)
+[English](README.md) · [Документация](docs/README.md) · [Текущее состояние](docs/PROJECT_STATUS.md) · [Отчёт испытаний](reports/INSTALLER_1_0_STAGE_REPORT_RU.md)
 
 [Скачать исправленный универсальный SD-образ — релиз 1.0.1](https://github.com/Balaganoff/ZynqFlash/releases/tag/v1.0.1). Установка больше не останавливается только из-за неизвестного SHA-256 существующей загрузочной цепочки NAND. Пользователь подтвердил работу именно этого исправленного образа. Пакеты устанавливаемых систем не изменены.
 

@@ -6,7 +6,7 @@ A successful write/readback verifies stored contents. It does not prove that an 
 
 Release 1.0.1 packages the user-tested corrected image as `.img.gz`. The uncompressed image SHA-256 is `3ec323b1fd008591f0b961733149ad0bf93592403ea85f3bc368f133178f1b26`; it matches the image rebuilt from the original release and the three corrected installer FITs. The user confirmed that this image works. This confirmation does not extend the earlier bench measurements to every bootloader or hardware revision. Installed firmware packages, kernel, DTBs, BOOT.BIN and BOOT.SCR are unchanged.
 
-The image is repackaged from the supplied ZIP by `scripts/package-tested-image.py`, which validates the exact raw image hash and then verifies gzip decompression. The release workflow publishes the `.img.gz` and `SHA256SUMS`. The image payload remains the tested Installer 1.0 build with the boot-chain fix.
+The image was repackaged from the supplied ZIP by `scripts/package-tested-image.py`, which validates the exact raw image hash and then verifies gzip decompression. The completed one-off publishing workflow has been removed; the packaging script remains available for reproducing the archive. The image payload remains the tested Installer 1.0 build with the boot-chain fix.
 
 ## Progress and transactions
 

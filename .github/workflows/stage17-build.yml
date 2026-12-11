@@ -69,5 +69,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: v13-sdr-source-build
+          retention-days: 7
           path: build/stage17-ci/artifacts
           if-no-files-found: error

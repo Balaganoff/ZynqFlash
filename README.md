@@ -1,6 +1,6 @@
 # ZynqFlash Installer 1.0
 
-[Русский](README.ru.md) · [Technical notes](docs/INSTALLER_1_0.md) · [Hardware test report](reports/INSTALLER_1_0_STAGE_REPORT_RU.md)
+[Русский](README.ru.md) · [Documentation](docs/README.md) · [Current status](docs/PROJECT_STATUS.md) · [Hardware test report](reports/INSTALLER_1_0_STAGE_REPORT_RU.md)
 
 [Download the corrected universal SD image — release 1.0.1](https://github.com/Balaganoff/ZynqFlash/releases/tag/v1.0.1). This image no longer stops installation solely because the existing NAND boot-chain SHA-256 is unknown. The user confirmed that this exact corrected image works. The firmware payloads are unchanged.
 

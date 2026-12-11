@@ -1,33 +1,26 @@
-# ZynqFlash project status
+# ZynqFlash — current status / Текущее состояние
 
-Updated 2026-11-07 from the local project reports and a strict-host-key, read-only SSH audit of the reference board.
+Updated / Обновлено: 2026-12-11.
 
-## Reference board
+## Published installer / Опубликованный установщик
 
-- Antminer S9 control board, XC7010 / Zynq-7010; board profile `antminer-s9-xc7010-v1.2`.
-- Buildroot Linux 5.15.36 starts from NAND UBIFS; SD was absent during this audit.
-- Ethernet and key-only Dropbear SSH work. Password login is disabled by `dropbear -s`.
-- WebSDR process and LED controller were running. HTTP root and `/admin` returned 200.
-- WebSDR is explicitly started with `WEBSDR_TEST_SOURCE=1`. No physical ADC/RF/TX path is claimed.
-- FPGA manager state was `operating`; that does not identify the live bitstream or validate a radio interface.
+The current download is [Installer 1.0.1](https://github.com/Balaganoff/ZynqFlash/releases/tag/v1.0.1), the user-tested universal SD image with the unknown NAND boot-chain fingerprint fix. Existing Linux + SDR and Linux + Developer payloads are unchanged. Installation, backups, recovery and NAND readback are implemented; the early 0.1.0 statement that flashing was unavailable is historical.
 
-The detailed project hardware/storage/boot history remains in `HARDWARE.md`, `BOOT_STORAGE.md`, `RECOVERY.md`, and `PROJECT_HISTORY.md`. Stage reports are retained alongside this documentation. The root source workspace itself did not have Git metadata; upstream components have their own pinned Git revisions.
+Актуальная загрузка — Installer 1.0.1. Инструкции: [README RU](../README.ru.md), [установка и сборка](SD_INSTALLER_1.0.md), [восстановление](RECOVERY.md).
 
-## ZynqFlash 0.1.0
+## Unreleased work / Ещё не включено в установочный образ
 
-- Python CLI and board profile are present; wheel SHA256 is `e1c9451861f456f525e5471150d9ae6075fc61f9e39dda54082cc6423298ac69`.
-- Offline source tests pass; GitHub Actions run 3 passed on Python 3.10 and 3.12. The wheel can be built and its module CLI smoke-tested.
-- `detect`, strict read-only `inspect`, existing-artifact backup packaging, local Buildroot command planning, firmware packaging/verification, reports and recovery outline are implemented.
-- UBI dry-run checks include EC header CRC, PEB size/alignment and VID/data offsets.
-- `flash --apply` is deliberately unavailable. No physical write engine or live raw+OOB NAND acquisition is present.
-- FakeUart is an offline transcript fixture, not hardware UART control.
+- **MAC:** automatic unique MAC provisioning is not included in image 1.0.1. The [manual UART workaround](MAC_ADDRESS_WORKAROUND.md) was verified at runtime on one V1.3 board, including a new DHCP lease. Whole-board reboot persistence after the workaround has not yet been tested.
+- **A2/C2:** source, tests and sanitized measurements are preserved in [stage16-audio-a2](https://github.com/Balaganoff/ZynqFlash/tree/stage16-audio-a2). C2 was installed persistently on the owner's board and its browser FIR was verified after a WebSDR service restart. This is not a rebuilt public installer. Follow the [receiver handoff](https://github.com/Balaganoff/ZynqFlash/blob/stage16-audio-a2/reports/RECEIVER_C_HANDOFF.md).
+- **Open checks:** full cold start of C2; persistence of the MAC workaround after reboot; first WebSocket closure after boot; unresolved RF differences in the A/A2/C comparison. Offline CI does not qualify boards or RF.
 
-The private GitHub repository is `Balaganoff/ZynqFlash`; source/history import head is `a671e5eb0b99d66d6fa73aaac363d1898a06ebd4` (CI green). A formal Release/tag remains unpublished because the available GitHub API integration cannot create releases/tags. Raw NAND/SD captures, application configuration, SSH credentials and host private keys do not belong in source control.
+Автоматический уникальный MAC и браузерные исправления A2/C2 пока не включены в опубликованный образ. Рабочую плату владелец использует с C2. Новая сборка и новые аппаратные проверки требуют отдельного этапа.
 
-## Role selector on the reference Buildroot system
+## Repository / Репозиторий
 
-The runtime role manager supports `sdr` (original WebSDR in explicit synthetic test mode) and `diagnostic` (base services with WebSDR stopped). `analyzer`, `transceiver` and `home` remain visible but blocked until their software/data or hardware prerequisites are installed. Physical transitions diagnostic → SDR were verified without reboot or media/FPGA changes; tests and evidence are in `reports/STAGE12_WEBSDR_PROFILES.md`.
+- `main`: published installer source and current user documentation.
+- `stage16-audio-a2`: preserved A2/C2 implementation and bench handoff.
+- Completed branch histories remain in Git. Superseded branch refs and obsolete release downloads are removed during housekeeping. See the [cleanup record](REPOSITORY_CLEANUP_20261211.md).
+- Offline CI remains enabled. SD and SDR builds remain manually available; new build artifacts are retained for seven days.
 
-## Verification scope
-
-CI runs only offline ZynqFlash unit tests on Python 3.10 and 3.12. A passing CI run cannot certify a target board, NAND ECC/BBT, FPGA ABI or recovery path. No board flash test is part of CI.
+Engineering evidence for NAND/ECC/BBT, recovery, hardware profiles and upstream provenance remains in `reports/`, [HARDWARE.md](HARDWARE.md), [BOOT_STORAGE.md](BOOT_STORAGE.md) and [UPSTREAM.md](UPSTREAM.md). Dated bench reports describe their original conditions, not every supported board.

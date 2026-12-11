@@ -49,4 +49,4 @@ DDR резерв SDRDMA в проверенной конфигурации: `0x1
 
 ## Источники
 
-Конкретные локальные отчёты: [INITIAL_AUDIT](../reports/INITIAL_AUDIT.md), [DEVICE.md](../DEVICE.md), [FPGA compatibility](../reports/FPGA_COMPATIBILITY.md), [LED hardware](../reports/STAGE11_3_LED_HARDWARE.md), [NAND final layout](../reports/NAND_FINAL_LAYOUT.md). Datasheet/schematic attribution and revision caveats are recorded in `research/` and those reports. Профиль [antminer-s9-xc7010-v1.2.json](../profiles/antminer-s9-xc7010-v1.2.json) машинно-читаемый, но не заменяет physical validation.
+Конкретные локальные отчёты: [INITIAL_AUDIT](../reports/INITIAL_AUDIT.md), [FPGA compatibility](../reports/FPGA_COMPATIBILITY.md), [LED hardware](../reports/STAGE11_3_LED_HARDWARE.md), [NAND final layout](../reports/NAND_FINAL_LAYOUT.md). Datasheet/schematic attribution and revision caveats are recorded in `research/` and those reports. Профиль [antminer-s9-xc7010-v1.2.json](../profiles/antminer-s9-xc7010-v1.2.json) машинно-читаемый, но не заменяет physical validation. Устаревшая краткая карта DEVICE.md сохранена в истории Git; актуальная навигация находится в [указателе документации](README.md).

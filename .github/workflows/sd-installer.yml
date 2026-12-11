@@ -31,6 +31,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: sd-userspace-${{ matrix.kind }}
+          retention-days: 7
           path: build/sd-userspace/${{ matrix.kind }}/userspace-${{ matrix.kind }}.tar.gz
           if-no-files-found: error
   kernel:
@@ -43,6 +44,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: sd-kernel
+          retention-days: 7
           path: |
             build/stage13/partitioned-kernel/zImage
             build/stage13/nand-install/nand-system.dtb
@@ -69,6 +71,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ZynqFlash-Installer-1.0-${{ inputs.revision }}
+          retention-days: 7
           path: |
             build/installer-image/*.img.gz
             build/installer-image/SHA256SUMS
