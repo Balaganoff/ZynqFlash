@@ -3,7 +3,7 @@ name: Repository housekeeping (one-off)
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/repository-cleanup.yml']
+    paths: ['.github/workflows/repository-cleanup.yml', '.github/repository-cleanup.py']
 
 permissions:
   contents: read
@@ -26,4 +26,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 .github/repository-cleanup.py
-
