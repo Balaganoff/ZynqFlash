@@ -4,6 +4,8 @@
 
 [Download the corrected universal SD image — release 1.0.1](https://github.com/Balaganoff/ZynqFlash/releases/tag/v1.0.1). This image no longer stops installation solely because the existing NAND boot-chain SHA-256 is unknown. The user confirmed that this exact corrected image works. The firmware payloads are unchanged.
 
+**MAC address notice (2026-12-11):** Installer image 1.0.1 has **not yet been rebuilt with automatic unique MAC provisioning**. Installed boards can use a shared U-Boot default address. Until an updated image is available, assign a different persistent MAC to each board using the [UART workaround and script](docs/MAC_ADDRESS_WORKAROUND.md). Runtime MAC replacement and DHCP were verified; reboot persistence after this workaround has not yet been tested.
+
 ZynqFlash installs and recovers Linux on Antminer S9 control boards with a Zynq XC7Z010. One bootable SD card serves both 512 MiB and 1 GiB DDR configurations. Installation works offline, verifies the written NAND, and leaves a system that boots without the card.
 
 | System | Contents |
