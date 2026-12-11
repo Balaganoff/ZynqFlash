@@ -115,7 +115,12 @@ for item in PLAN["artifacts"]:
     if artifact is None:
         continue
     assert artifact["name"] == item["name"]
-    assert artifact.get("workflow_run", {}).get("id") == item["run"]
+    assert artifact["size_in_bytes"] == item["size"]
+    owner = artifact.get("workflow_run")
+    if owner is None:
+        assert api("GET", "actions/runs/" + str(item["run"]), missing_ok=True) is None
+    else:
+        assert owner["id"] == item["run"]
     api("DELETE", "actions/artifacts/" + str(item["id"]), missing_ok=True)
     counts["artifacts_direct"] += 1
 
@@ -128,4 +133,3 @@ print(json.dumps(counts, indent=2), flush=True)
 Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text(
     "# Repository cleanup completed\n\n```json\n" +
     json.dumps(counts, indent=2) + "\n```\n")
-
