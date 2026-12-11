@@ -34,13 +34,16 @@ The original heads are retained as ancestors of the cleanup commit: existing anc
 
 ## Releases and Actions / Релизы и Actions
 
-The selected plan removes superseded release listings `v1.0.0` and `v0.3.0`, retaining their Git tags, and keeps corrected `v1.0.1` as the current download. Its existing image and SHA256SUMS asset IDs and sizes must remain unchanged.
+Removed superseded release listings `v1.0.0` and `v0.3.0`, retaining their Git tags, and keeps corrected `v1.0.1` as the current download. Its existing image and SHA256SUMS asset IDs and sizes were verified unchanged.
 
-The snapshot has 105 completed workflow runs. Keep the latest pre-cleanup successful main CI, tested-image publication, latest SD build, latest build containing Minimal Linux, and latest SDR source build. New runs are outside the deletion snapshot. Validate recorded run IDs, commit SHAs and completed status before deletion.
+From the snapshot of 105 completed workflow runs, retained the latest pre-cleanup successful main CI, tested-image publication, latest SD build, latest build containing Minimal Linux, and latest SDR source build. New verification runs are outside the deletion snapshot. Recorded run IDs, commit SHAs and completed status were checked before deletion.
 
-Planned removal / План удаления: 8 branch refs; 2 old release listings; 100 old runs; 120 old artifacts, including artifacts removed with their runs. Remove the one-off maintenance workflow after use. These are selected snapshot counts, not a claim that every API operation has already completed; verify final remote state separately.
+Verified removal / Подтверждённое удаление: 8 branch refs; 2 old release listings; 100 old runs; 120 old artifacts (896,065,826 bytes), including artifacts removed with their runs. The replaced 1.0.0 image and checksum accounted for another 810,324,977 bytes. Eight recent build artifacts were retained. All source tags and former branch histories remain reachable. Closed the obsolete draft PR #2. Removed the temporary maintenance workflow, script and plan after use.
+
+## Validation / Проверка
+
+The offline CI suite passed: 99 tests, one skipped. GitHub CI passed on the cleaned source tree. No installer image or target-board software was rebuilt or changed. The first maintenance attempt stopped on artifacts whose deleted run was returned as `null`; the continuation checked frozen artifact IDs, names, sizes and absent parent runs before removing them.
 
 ## Pending work / Дальнейшие задачи
 
 Automatic persistent unique MAC provisioning, inclusion of A2/C2 in a newly built installer, C2 cold-boot checks and investigation of the first WebSocket closure remain separate tasks. See [current status](PROJECT_STATUS.md) and [receiver handoff](https://github.com/Balaganoff/ZynqFlash/blob/stage16-audio-a2/reports/RECEIVER_C_HANDOFF.md).
-
